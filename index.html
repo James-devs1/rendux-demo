@@ -1,0 +1,3514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rendux — Property Management (Live Demo)</title>
+<!-- LIVE DEMO: intercepts /api/* with in-browser seeded data. Must load before the app. -->
+<script src="rendux-demo.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  // Tailwind Play CDN — preflight OFF so its reset can't clobber the existing
+  // hand-written CSS. Theme mirrors the "Present" indigo design tokens.
+  tailwind.config = {
+    corePlugins: { preflight: false },
+    theme: { extend: {
+      fontFamily: {
+        display: ['"Bricolage Grotesque"', 'Inter', 'sans-serif'],
+        sans: ['Inter', 'system-ui', 'sans-serif'],
+        mono: ['"IBM Plex Mono"', 'monospace'],
+      },
+      colors: {
+        brand: { DEFAULT: '#2B2AA8', tint: '#EEEEFB', 700: '#211F86' },
+        pos: '#17915E', warn: '#B5820E', bad: '#C43D4B',
+        canvas: '#F6F5FB', ink: '#191826', dim: '#6C6A82', line: '#EAE8F4',
+      },
+      borderRadius: { xl: '18px', '2xl': '24px' },
+    } },
+  };
+</script>
+<style>
+/* ============================================================
+   DESIGN TOKENS — Light-first, matches screenshot exactly
+   ============================================================ */
+:root {
+  /* Surfaces — "Present" indigo scheme */
+  --bg:          #F6F5FB;
+  --surface:     #FFFFFF;
+  --surface-2:   #F1F0FA;
+  --sidebar-bg:  #16233D;
+  --sidebar-grad: linear-gradient(180deg, #1B2C4A 0%, #142239 55%, #101B30 100%);
+  --sidebar-mid: #152239;
+  --sidebar-act: rgba(201,168,76,0.16);
+  --sidebar-w:   248px;
+  --sidebar-w-collapsed: 76px;
+
+  /* Type */
+  --text-primary:   #16152A;
+  --text-secondary: #383750;
+  --text-muted:     #5C5A76;
+  --text-sidebar:   #D3DBEA;
+  --text-sidebar-m: #7C8BA6;
+
+  /* Accent (indigo brand — mapped onto the old --gold hooks) */
+  --gold:        #2B2AA8;
+  --gold-light:  #4644C4;
+  --gold-dim:    rgba(43,42,168,0.10);
+  --gold-glow:   rgba(43,42,168,0.28);
+  --blue:        #2563EB;
+  --blue-dim:    rgba(37,99,235,0.10);
+
+  /* Status */
+  --success:     #17915E;
+  --success-dim: rgba(23,145,94,0.10);
+  --warn:        #B5820E;
+  --warn-dim:    rgba(181,130,14,0.10);
+  --danger:      #C43D4B;
+  --danger-dim:  rgba(196,61,75,0.10);
+
+  /* Structure */
+  --border:      #EAE8F4;
+  --border-mid:  #DAD8EC;
+  --shadow-sm:   0 1px 2px rgba(25,24,38,0.04);
+  --shadow-md:   0 6px 22px rgba(25,24,38,0.07);
+  --shadow-lg:   0 20px 50px rgba(25,24,38,0.14);
+  --shadow-gold: 0 6px 20px rgba(43,42,168,0.20);
+  --radius:      12px;
+  --radius-lg:   18px;
+  --radius-xl:   24px;
+  --transition:  0.18s cubic-bezier(.4,0,.2,1);
+}
+
+/* Dark mode */
+body.dark {
+  --bg:          #0B1424;
+  --surface:     #101E36;
+  --surface-2:   #16253F;
+  --sidebar-bg:  #080F1E;
+  --sidebar-grad: linear-gradient(180deg, #0E1830 0%, #0A1324 55%, #070D19 100%);
+  --sidebar-mid: #0B1526;
+  --sidebar-act: rgba(255,255,255,0.12);
+  --text-primary:   #F1F5F9;
+  --text-secondary: #94A3B8;
+  --text-muted:     #4C5972;
+  --border:      rgba(255,255,255,0.07);
+  --border-mid:  rgba(255,255,255,0.14);
+  --shadow-sm:   0 1px 3px rgba(0,0,0,0.3);
+  --shadow-md:   0 8px 24px rgba(0,0,0,0.4);
+  --shadow-lg:   0 20px 60px rgba(0,0,0,0.5);
+}
+
+/* ============================================================
+   PRESENT — display type (Bricolage) + tabular figures
+   ============================================================ */
+.topbar-title, .card-title, .section-title, .modal-title,
+.portfolio-big, .portfolio-num, .stat-card-value {
+  font-family: 'Bricolage Grotesque', 'Inter', sans-serif;
+  letter-spacing: -0.02em;
+}
+.portfolio-big, .portfolio-num, .stat-card-value, td, .badge {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* ============================================================
+   BASE
+   ============================================================ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  font-family: 'Inter', sans-serif;
+  background: var(--bg);
+  background-image: radial-gradient(circle at 100% 0%, rgba(43,42,168,0.045), transparent 42%);
+  background-attachment: fixed;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: var(--blue-dim); }
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-mid); border-radius: 3px; }
+a { color: var(--blue); text-decoration: none; }
+button { cursor: pointer; font-family: inherit; border: none; outline: none; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
+/* ============================================================
+   LAYOUT
+   ============================================================ */
+#app { display: flex; height: 100vh; overflow: hidden; }
+
+/* ─── SIDEBAR ─────────────────────────────────────────────── */
+.sidebar {
+  width: var(--sidebar-w);
+  background: var(--sidebar-grad, var(--sidebar-bg));
+  box-shadow: 1px 0 0 rgba(255,255,255,0.04) inset, 4px 0 24px rgba(8,14,28,0.18);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  z-index: 20;
+  overflow: hidden;
+  position: relative;
+}
+.sidebar-logo {
+  padding: 22px 20px 18px;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  flex-shrink: 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.logo-mark {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.logo-badge {
+  width: 20px; height: 20px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.logo-badge img { width: 100%; height: 100%; object-fit: contain; border-radius: 5px; }
+.logo-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+  flex-shrink: 0;
+}
+.logo-sub { font-size: 10.5px; color: var(--text-sidebar-m); margin-top: 2px; letter-spacing: 0.4px; text-transform: uppercase; }
+
+/* Properties section */
+.sidebar-props {
+  padding: 16px 12px 10px;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  flex-shrink: 0;
+}
+.sidebar-section-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--text-sidebar-m);
+  text-transform: uppercase;
+  padding: 0 8px 8px;
+}
+.prop-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background var(--transition);
+  margin-bottom: 2px;
+  border: 1px solid transparent;
+}
+.prop-pill:hover { background: rgba(255,255,255,0.06); }
+.prop-pill.active {
+  background: var(--sidebar-act);
+  border-color: rgba(43,42,168,0.25);
+}
+.prop-pill-icon {
+  width: 30px; height: 30px;
+  border-radius: 7px;
+  background: rgba(255,255,255,0.07);
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-sidebar);
+}
+.prop-pill-icon svg { width: 15px; height: 15px; }
+.prop-pill-text { flex: 1; min-width: 0; }
+.prop-pill-name {
+  font-size: 13px; font-weight: 600;
+  color: var(--text-sidebar);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  line-height: 1.2;
+}
+.prop-pill.active .prop-pill-name { color: var(--gold); }
+.prop-pill-count { font-size: 11px; color: var(--text-sidebar-m); margin-top: 1px; }
+.prop-add-btn {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px;
+  color: #C9A84C;
+  font-size: 12.5px; font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background var(--transition);
+  margin-top: 2px;
+}
+.prop-add-btn:hover { background: rgba(201,168,76,0.12); }
+.prop-add-btn svg { width: 14px; height: 14px; }
+
+/* Nav */
+.sidebar-nav { flex: 1; padding: 12px 12px 0; overflow-y: auto; }
+.nav-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 10px;
+  color: var(--text-sidebar-m);
+  font-size: 13.5px; font-weight: 500;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: all var(--transition);
+  margin-bottom: 2px;
+}
+.nav-item svg { width: 16px; height: 16px; flex-shrink: 0; }
+.nav-item:hover { color: var(--text-sidebar); background: rgba(255,255,255,0.05); }
+.nav-item.active { color: #fff; background: rgba(255,255,255,0.1); font-weight: 600; }
+.nav-item.active svg { color: var(--gold); }
+
+/* Sidebar bottom */
+.sidebar-bottom {
+  padding: 14px 12px;
+  border-top: 1px solid rgba(255,255,255,0.06);
+  flex-shrink: 0;
+}
+.user-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: default;
+}
+.user-avatar {
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  background: var(--blue);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 700; color: #fff;
+  flex-shrink: 0;
+}
+.user-name { font-size: 13px; font-weight: 600; color: var(--text-sidebar); }
+.user-email { font-size: 11px; color: var(--text-sidebar-m); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.sidebar-actions {
+  display: flex; gap: 6px;
+  padding: 4px 10px 0;
+}
+.icon-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-sidebar-m);
+  transition: all var(--transition);
+  cursor: pointer;
+}
+.icon-btn:hover { background: rgba(255,255,255,0.08); color: var(--text-sidebar); }
+.icon-btn svg { width: 15px; height: 15px; }
+
+/* ─── MAIN ────────────────────────────────────────────────── */
+.main { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+
+.topbar {
+  height: 58px;
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center;
+  padding: 0 28px; gap: 14px;
+  flex-shrink: 0;
+  background: var(--surface);
+}
+.topbar-hamburger {
+  display: none;
+  width: 32px; height: 32px;
+  background: none; color: var(--text-secondary);
+  align-items: center; justify-content: center;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background var(--transition);
+  flex-shrink: 0;
+}
+.topbar-hamburger:hover { background: var(--bg); }
+.topbar-hamburger svg { width: 18px; height: 18px; }
+.topbar-left { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.topbar-title { font-size: 18px; font-weight: 700; color: var(--text-primary); line-height: 1.2; }
+.topbar-sub { font-size: 12px; color: var(--text-muted); }
+.topbar-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+
+.content-area { flex: 1; overflow-y: auto; padding: 24px 28px; }
+
+/* Mobile overlay */
+.sidebar-overlay {
+  display: none;
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.5);
+  z-index: 15;
+}
+
+/* ============================================================
+   AUTH SCREEN
+   ============================================================ */
+.auth-wrap {
+  min-height: 100vh;
+  background: var(--sidebar-grad, var(--sidebar-bg));
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+  position: relative; overflow: hidden;
+}
+.auth-wrap::before, .auth-wrap::after {
+  content: ''; position: absolute; border-radius: 50%; filter: blur(60px); pointer-events: none;
+}
+.auth-wrap::before { width: 420px; height: 420px; background: rgba(43,42,168,0.16); top: -120px; right: -100px; }
+.auth-wrap::after { width: 380px; height: 380px; background: rgba(37,99,235,0.16); bottom: -140px; left: -100px; }
+.auth-card {
+  width: 100%; max-width: 420px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  padding: 40px;
+  box-shadow: var(--shadow-lg);
+  position: relative; z-index: 1;
+}
+.auth-logo-wrap { text-align: center; margin-bottom: 32px; }
+.auth-logo-badge {
+  width: 26px; height: 26px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.auth-logo-badge img { width: 100%; height: 100%; object-fit: contain; border-radius: 6px; }
+.auth-logo-mark {
+  font-size: 26px; font-weight: 800; color: var(--text-primary);
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+}
+.auth-tagline { font-size: 13px; color: var(--text-muted); margin-top: 4px; }
+.auth-tabs {
+  display: flex; gap: 0;
+  background: var(--bg);
+  border-radius: 9px; padding: 3px;
+  margin-bottom: 26px;
+}
+.auth-tab {
+  flex: 1; padding: 8px; text-align: center;
+  border-radius: 7px;
+  font-size: 13.5px; font-weight: 500;
+  cursor: pointer; transition: all var(--transition);
+  color: var(--text-muted); background: none;
+}
+.auth-tab.active { background: var(--surface); color: var(--text-primary); font-weight: 600; box-shadow: var(--shadow-sm); }
+.auth-demo {
+  background: var(--gold-dim); border: 1px solid rgba(43,42,168,0.25);
+  border-radius: var(--radius); padding: 11px 14px;
+  margin-bottom: 18px; font-size: 12.5px; color: var(--warn);
+  display: flex; align-items: center; gap: 8px;
+}
+.auth-demo svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+/* ============================================================
+   FORMS
+   ============================================================ */
+.form-group { margin-bottom: 16px; }
+.form-label {
+  display: block; font-size: 12px; font-weight: 600;
+  color: var(--text-secondary); text-transform: uppercase;
+  letter-spacing: 0.5px; margin-bottom: 6px;
+}
+.form-input, .form-select, .form-textarea {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border-mid);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  font-size: 14px; color: var(--text-primary);
+  font-family: inherit;
+  transition: border-color var(--transition), box-shadow var(--transition);
+  outline: none; -webkit-appearance: none;
+}
+body.dark .form-input, body.dark .form-select, body.dark .form-textarea {
+  background: var(--surface-2);
+}
+.form-input:focus, .form-select:focus, .form-textarea:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(37,99,235,0.08);
+}
+.form-input::placeholder { color: var(--text-muted); }
+.form-select option { background: var(--surface); color: var(--text-primary); }
+.form-textarea { resize: vertical; min-height: 80px; }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+/* ============================================================
+   BUTTONS
+   ============================================================ */
+.btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 9px 18px; border-radius: var(--radius);
+  font-size: 13.5px; font-weight: 600;
+  transition: all var(--transition); border: none; cursor: pointer;
+  white-space: nowrap; font-family: inherit;
+}
+.btn-primary {
+  background: linear-gradient(135deg, #1E3457, var(--sidebar-bg) 70%);
+  color: #fff; box-shadow: 0 2px 10px rgba(22,35,61,0.25);
+}
+.btn-primary:hover { filter: brightness(1.1); }
+.btn-primary:active { filter: brightness(0.95); }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-ghost {
+  background: var(--surface); color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+.btn-ghost:hover { background: var(--bg); color: var(--text-primary); border-color: var(--border-mid); }
+.btn-danger { background: var(--danger-dim); color: var(--danger); border: 1px solid rgba(220,38,38,0.2); }
+.btn-danger:hover { background: var(--danger); color: #fff; }
+.btn-sm { padding: 6px 12px; font-size: 12.5px; }
+.btn-icon { padding: 7px; border-radius: 8px; }
+.btn-full { width: 100%; justify-content: center; padding: 12px; font-size: 14.5px; }
+.btn svg { width: 15px; height: 15px; }
+.charge-toggle-btn.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+
+/* ============================================================
+   CARDS
+   ============================================================ */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--transition);
+}
+.card-header {
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.card-title { font-size: 14px; font-weight: 700; color: var(--text-primary); }
+.card-body { padding: 20px 22px; }
+
+/* ============================================================
+   STAT CARDS  — matches screenshot: white, clean border, no bg icon
+   ============================================================ */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 22px 22px 18px;
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--transition), transform var(--transition);
+  position: relative; overflow: hidden;
+}
+.stat-card:hover { box-shadow: var(--shadow-md); transform: translateY(-2px); }
+.stat-card::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+  background: linear-gradient(90deg, var(--gold), var(--blue));
+  opacity: 0; transition: opacity var(--transition);
+}
+.stat-card:hover::before { opacity: 1; }
+.stat-card-label {
+  font-size: 10.5px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.8px;
+  color: var(--text-muted); margin-bottom: 10px;
+}
+.stat-card-value {
+  font-size: 30px; font-weight: 800; line-height: 1;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.5px;
+}
+.stat-card-value.green { color: var(--success); }
+.stat-card-value.warn  { color: var(--warn); }
+.stat-card-value.danger { color: var(--danger); }
+.stat-card-value.blue  { color: var(--blue); }
+.stat-card-sub { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
+
+/* ============================================================
+   PROGRESS BAR
+   ============================================================ */
+.progress-bar {
+  height: 5px; background: var(--border);
+  border-radius: 3px; overflow: hidden; margin-top: 10px;
+}
+.progress-fill {
+  height: 100%; border-radius: 3px; transition: width 0.8s cubic-bezier(.17,.67,.35,1);
+}
+.progress-fill.blue    { background: var(--blue); }
+.progress-fill.success { background: var(--success); }
+.progress-fill.warn    { background: var(--warn); }
+.progress-fill.danger  { background: var(--danger); }
+.progress-fill.gold    { background: var(--gold); }
+
+/* ============================================================
+   MIDDLE ROW — Portfolio summary + Chart
+   ============================================================ */
+.mid-row {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.portfolio-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 22px;
+  box-shadow: var(--shadow-sm);
+}
+.portfolio-card-label {
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.8px; color: var(--text-muted); margin-bottom: 18px;
+}
+.portfolio-big { font-size: 48px; font-weight: 800; color: var(--text-primary); line-height: 1; letter-spacing: -2px; }
+.portfolio-big-label { font-size: 13px; color: var(--text-muted); margin-bottom: 16px; }
+.portfolio-row { display: flex; align-items: baseline; gap: 6px; margin-top: 6px; }
+.portfolio-num { font-size: 22px; font-weight: 700; color: var(--text-primary); }
+.portfolio-row-label { font-size: 13px; color: var(--text-muted); }
+.portfolio-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); margin-right: 3px; display: inline-block; vertical-align: middle; }
+
+/* Chart card */
+.chart-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 22px;
+  box-shadow: var(--shadow-sm);
+  display: flex; flex-direction: column;
+}
+.chart-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 16px;
+}
+.chart-title { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); }
+.chart-avg { font-size: 12px; color: var(--text-muted); }
+.chart-avg span { font-weight: 600; color: var(--text-secondary); }
+.chart-area { flex: 1; position: relative; min-height: 120px; }
+
+/* ============================================================
+   PROPERTY CARDS — matches screenshot exactly
+   ============================================================ */
+.properties-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 16px;
+}
+.prop-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  cursor: pointer;
+  transition: box-shadow var(--transition), transform var(--transition);
+  box-shadow: var(--shadow-sm);
+}
+.prop-card:hover { box-shadow: var(--shadow-md); transform: translateY(-2px); }
+.prop-card-inner { padding: 20px; }
+.prop-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.prop-card-info { flex: 1; min-width: 0; }
+.prop-card-name { font-size: 16px; font-weight: 700; color: var(--text-primary); margin-bottom: 3px; }
+.prop-card-addr { font-size: 12.5px; color: var(--text-muted); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prop-card-type {
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.5px; color: var(--text-secondary);
+}
+.prop-metrics {
+  display: grid; grid-template-columns: 1fr 1fr 1fr;
+  gap: 12px; margin-bottom: 16px;
+}
+.pm-label { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 3px; }
+.pm-value { font-size: 16px; font-weight: 700; color: var(--text-primary); }
+.pm-value.collected { color: var(--success); }
+.prop-card-footer {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-top: 14px; border-top: 1px solid var(--border);
+}
+.prop-card-alerts { display: flex; gap: 6px; flex-wrap: wrap; }
+.prop-card-cta {
+  font-size: 12.5px; font-weight: 600; color: var(--text-secondary);
+  display: flex; align-items: center; gap: 4px;
+  white-space: nowrap;
+  transition: color var(--transition);
+}
+.prop-card:hover .prop-card-cta { color: var(--blue); }
+.prop-card-cta svg { width: 13px; height: 13px; }
+/* Ring */
+.ring-svg { display: block; }
+.ring-track { fill: none; }
+.ring-fill { fill: none; stroke-linecap: round; transition: stroke-dashoffset 1s cubic-bezier(.17,.67,.35,1); }
+.ring-label { font-family: 'Inter', sans-serif; fill: var(--text-primary); font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
+.ring-sub { fill: var(--text-muted); text-anchor: middle; dominant-baseline: middle; }
+/* Add property card */
+.prop-card-add {
+  background: var(--surface);
+  border: 2px dashed var(--border-mid);
+  border-radius: var(--radius-lg);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  padding: 40px 20px; cursor: pointer; min-height: 180px;
+  transition: border-color var(--transition), background var(--transition);
+  color: var(--text-muted);
+}
+.prop-card-add:hover { border-color: var(--blue); background: var(--blue-dim); color: var(--blue); }
+.prop-card-add svg { width: 28px; height: 28px; margin-bottom: 10px; }
+.prop-card-add-label { font-size: 14px; font-weight: 600; }
+
+/* ============================================================
+   RECENT PAYMENTS TABLE (dashboard)
+   ============================================================ */
+.recent-pay-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 14px;
+}
+.section-title { font-size: 16px; font-weight: 700; color: var(--text-primary); }
+.link-btn { font-size: 13px; font-weight: 600; color: var(--blue); cursor: pointer; transition: opacity var(--transition); }
+.link-btn:hover { opacity: 0.75; }
+
+/* ============================================================
+   TABLES
+   ============================================================ */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+thead th {
+  padding: 10px 16px; text-align: left;
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.8px; color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap; background: var(--surface);
+}
+tbody tr { border-bottom: 1px solid var(--border); transition: background var(--transition); }
+tbody tr:last-child { border-bottom: none; }
+tbody tr:hover { background: var(--bg); }
+tbody td { padding: 13px 16px; color: var(--text-primary); vertical-align: middle; }
+.td-muted { color: var(--text-muted); font-size: 12.5px; }
+.td-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.tenant-avatar {
+  width: 30px; height: 30px; border-radius: 50%;
+  background: var(--blue-dim); color: var(--blue);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; flex-shrink: 0;
+}
+.tenant-cell { display: flex; align-items: center; gap: 10px; }
+
+/* ============================================================
+   BADGES
+   ============================================================ */
+.badge {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 3px 9px; border-radius: 20px;
+  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+.badge-success { background: var(--success-dim); color: var(--success); }
+.badge-warn    { background: var(--warn-dim);    color: var(--warn); }
+.badge-danger  { background: var(--danger-dim);  color: var(--danger); }
+.badge-muted   { background: var(--bg); color: var(--text-muted); border: 1px solid var(--border); }
+.badge-blue    { background: var(--blue-dim); color: var(--blue); }
+.badge-gold    { background: var(--gold-dim); color: var(--warn); }
+
+/* ============================================================
+   MODAL
+   ============================================================ */
+.overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.4);
+  backdrop-filter: blur(3px);
+  z-index: 100;
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px; animation: fadeIn 0.12s ease;
+}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+.modal {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  width: 100%; max-width: 520px; max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: var(--shadow-lg);
+  animation: slideUp 0.18s ease;
+}
+.modal-lg { max-width: 660px; }
+@keyframes slideUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+.modal-header {
+  padding: 22px 24px 16px;
+  display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; background: var(--surface); z-index: 1;
+}
+.modal-title { font-size: 17px; font-weight: 700; }
+.modal-close {
+  background: none; color: var(--text-muted);
+  font-size: 18px; line-height: 1;
+  transition: color var(--transition); width: 28px; height: 28px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 6px;
+}
+.modal-close:hover { color: var(--text-primary); background: var(--bg); }
+.modal-body { padding: 24px; }
+.modal-footer {
+  padding: 14px 24px 22px;
+  display: flex; gap: 10px; justify-content: flex-end;
+  border-top: 1px solid var(--border);
+}
+
+/* ============================================================
+   TOASTS
+   ============================================================ */
+.toast-container {
+  position: fixed; bottom: 20px; right: 20px;
+  z-index: 999; display: flex; flex-direction: column; gap: 8px;
+  pointer-events: none;
+}
+.toast {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 13px 16px;
+  display: flex; align-items: center; gap: 10px;
+  box-shadow: var(--shadow-md);
+  animation: toastIn 0.22s ease;
+  pointer-events: all; max-width: 320px; font-size: 13.5px;
+  color: var(--text-primary);
+}
+@keyframes toastIn { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
+.toast.success { border-left: 3px solid var(--success); }
+.toast.error   { border-left: 3px solid var(--danger); }
+.toast.info    { border-left: 3px solid var(--blue); }
+.toast-icon { width: 16px; height: 16px; flex-shrink: 0; }
+.toast.success .toast-icon { color: var(--success); }
+.toast.error   .toast-icon { color: var(--danger); }
+.toast.info    .toast-icon { color: var(--blue); }
+
+/* ============================================================
+   MISC UTILITIES
+   ============================================================ */
+.divider { height: 1px; background: var(--border); margin: 20px 0; }
+.spinner {
+  width: 20px; height: 20px;
+  border: 2px solid var(--border);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite; display: inline-block;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading-screen {
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  min-height: 220px; gap: 12px;
+  color: var(--text-muted); font-size: 13px;
+}
+.error-box {
+  background: var(--danger-dim); border: 1px solid rgba(220,38,38,0.2);
+  border-radius: var(--radius); padding: 11px 14px;
+  color: var(--danger); font-size: 13.5px; margin-bottom: 16px;
+}
+.filter-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 20px; }
+.search-input {
+  flex: 1; min-width: 200px;
+  background: var(--surface); border: 1px solid var(--border-mid);
+  border-radius: var(--radius); padding: 8px 14px 8px 36px;
+  font-size: 13.5px; color: var(--text-primary); font-family: inherit;
+  outline: none; transition: border-color var(--transition), box-shadow var(--transition);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239CA3AF' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.35-4.35'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: 12px center;
+}
+.search-input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(37,99,235,0.08); }
+.search-input::placeholder { color: var(--text-muted); }
+.empty-state { text-align: center; padding: 56px 24px; color: var(--text-muted); }
+.empty-icon { width: 48px; height: 48px; margin: 0 auto 16px; opacity: 0.35; color: var(--text-muted); }
+.empty-icon svg { width: 100%; height: 100%; }
+.empty-title { font-size: 15px; font-weight: 700; color: var(--text-secondary); margin-bottom: 7px; }
+.empty-desc { font-size: 13px; max-width: 280px; margin: 0 auto 20px; }
+.upload-zone {
+  border: 2px dashed var(--border-mid); border-radius: var(--radius-lg);
+  padding: 32px; text-align: center; cursor: pointer; transition: all var(--transition);
+}
+.upload-zone:hover, .upload-zone.drag-over { border-color: var(--blue); background: var(--blue-dim); }
+.upload-zone input[type="file"] { display: none; }
+.upload-icon { width: 40px; height: 40px; margin: 0 auto 12px; color: var(--text-muted); }
+.upload-icon svg { width: 100%; height: 100%; }
+.upload-title { font-size: 14.5px; font-weight: 600; margin-bottom: 4px; }
+.upload-hint { font-size: 12.5px; color: var(--text-muted); }
+
+/* ============================================================
+   DATE INPUT + CUSTOM CALENDAR POPOVER
+   ============================================================ */
+.date-input {
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394A0B2' stroke-width='2'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cline x1='16' y1='2' x2='16' y2='6'/%3E%3Cline x1='8' y1='2' x2='8' y2='6'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center;
+  padding-right: 36px;
+}
+.date-popover {
+  position: fixed; z-index: 250;
+  width: 268px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 14px;
+  animation: slideUp 0.15s ease;
+}
+.dp-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.dp-title { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.dp-nav {
+  width: 26px; height: 26px; border-radius: 7px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg); color: var(--text-secondary);
+  transition: all var(--transition);
+}
+.dp-nav:hover { background: var(--gold-dim); color: var(--gold); }
+.dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.dp-dow { margin-bottom: 4px; }
+.dp-dow div { font-size: 10px; font-weight: 700; text-align: center; color: var(--text-muted); text-transform: uppercase; padding: 4px 0; }
+.dp-cell {
+  aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+  font-size: 12.5px; font-weight: 500; color: var(--text-primary);
+  border-radius: 8px; cursor: pointer; transition: all var(--transition);
+}
+.dp-cell:hover { background: var(--blue-dim); color: var(--blue); }
+.dp-cell.dp-today { color: var(--gold); font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--gold-glow); }
+.dp-cell.dp-selected { background: linear-gradient(135deg, var(--gold-light), var(--gold)); color: #FFFFFF; font-weight: 700; }
+.dp-cell.dp-empty { cursor: default; }
+.dp-footer { display: flex; justify-content: space-between; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.dp-today-btn, .dp-clear-btn {
+  font-size: 12px; font-weight: 600; color: var(--blue); background: none; padding: 4px 8px; border-radius: 6px;
+}
+.dp-clear-btn { color: var(--text-muted); }
+.dp-today-btn:hover, .dp-clear-btn:hover { background: var(--bg); }
+
+/* ============================================================
+   CHART TOOLTIP
+   ============================================================ */
+.chart-tooltip {
+  position: absolute;
+  transform: translate(-50%, -118%);
+  background: var(--sidebar-grad, var(--sidebar-bg));
+  color: #fff;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0; transition: opacity 0.12s ease, transform 0.12s ease;
+  box-shadow: var(--shadow-md);
+  z-index: 5;
+}
+.chart-tooltip.visible { opacity: 1; transform: translate(-50%, -128%); }
+.chart-tooltip .ct-month { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-sidebar-m); margin-bottom: 2px; }
+.chart-tooltip .ct-amount { font-size: 14px; font-weight: 800; color: var(--gold-light); }
+.chart-tooltip .ct-rate { font-size: 11px; color: var(--text-sidebar); margin-top: 1px; }
+.spark-hit { cursor: pointer; }
+.spark-hit:hover + .spark-dot { r: 5; }
+
+/* ============================================================
+   RESPONSIVE
+   ============================================================ */
+@media (max-width: 1100px) {
+  .stats-grid { grid-template-columns: repeat(2, 1fr); }
+  .mid-row { grid-template-columns: 1fr; }
+}
+@media (max-width: 768px) {
+  .sidebar { position: fixed; left: 0; top: 0; bottom: 0; transform: translateX(-100%); width: var(--sidebar-w) !important; }
+  .sidebar.open { transform: translateX(0); }
+  .sidebar-overlay.visible { display: block; }
+  .topbar-hamburger { display: flex; }
+  .content-area { padding: 16px; }
+  .topbar { padding: 0 16px; }
+  .stats-grid { grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+  .mid-row { display: none; }
+  .properties-grid { grid-template-columns: 1fr; }
+  .form-row { grid-template-columns: 1fr; }
+  .prop-metrics { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 480px) {
+  .stats-grid { grid-template-columns: 1fr; }
+  .auth-card { padding: 28px 24px; }
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="sidebar-overlay" class="sidebar-overlay" onclick="closeMobileSidebar()"></div>
+<div class="toast-container" id="toasts"></div>
+
+<script>
+// ============================================================
+// STATE
+// ============================================================
+const state = {
+  token: localStorage.getItem('rendux_token') || null,
+  user: JSON.parse(localStorage.getItem('rendux_user') || 'null'),
+  properties: [],
+  selectedPropertyId: localStorage.getItem('rendux_prop') || null,
+  currentView: 'dashboard',
+  darkMode: localStorage.getItem('rendux_dark') === 'true',
+  currency: localStorage.getItem('rendux_currency') || 'ZAR',
+};
+
+if (state.darkMode) document.body.classList.add('dark');
+
+// ============================================================
+// CURRENCY (display-only — does not convert amounts)
+// ============================================================
+const CURRENCIES = {
+  ZAR: { symbol: 'R', label: 'R — South African Rand' },
+  USD: { symbol: '$', label: '$ — US Dollar' },
+  GBP: { symbol: '£', label: '£ — British Pound' },
+  EUR: { symbol: '€', label: '€ — Euro' },
+};
+function setCurrency(code) {
+  if (!CURRENCIES[code]) return;
+  state.currency = code;
+  localStorage.setItem('rendux_currency', code);
+  toast('Currency display updated', 'success');
+  refreshContent();
+}
+
+function getProp() {
+  return state.properties.find(p => p.id === state.selectedPropertyId) || state.properties[0] || null;
+}
+
+// ============================================================
+// API
+// ============================================================
+const API = {
+  async req(method, path, body = null, isForm = false) {
+    const headers = {};
+    if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+    if (!isForm && body) headers['Content-Type'] = 'application/json';
+    const opts = { method, headers };
+    if (body) opts.body = isForm ? body : JSON.stringify(body);
+    const res = await fetch('/api' + path, opts);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+    return data;
+  },
+  get: p => API.req('GET', p),
+  post: (p, b) => API.req('POST', p, b),
+  put: (p, b) => API.req('PUT', p, b),
+  del: p => API.req('DELETE', p),
+  upload: (p, fd) => API.req('POST', p, fd, true),
+};
+
+// ============================================================
+// TOAST
+// ============================================================
+function toast(msg, type = 'info', ms = 3200) {
+  const icons = {
+    success: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>`,
+    error:   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+    info:    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
+  };
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.innerHTML = `<span class="toast-icon">${icons[type]||icons.info}</span><span>${msg}</span>`;
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => { el.style.opacity='0'; el.style.transform='translateX(16px)'; el.style.transition='0.25s'; setTimeout(()=>el.remove(),250); }, ms);
+}
+
+// ============================================================
+// MODAL
+// ============================================================
+function openModal(html) {
+  closeModal();
+  const o = document.createElement('div');
+  o.className = 'overlay'; o.id = 'modal-overlay';
+  o.innerHTML = html;
+  o.addEventListener('click', e => { if (e.target === o) closeModal(); });
+  document.body.appendChild(o);
+}
+function closeModal() {
+  const el = document.getElementById('modal-overlay');
+  if (el) el.remove();
+  closeDatePicker();
+}
+
+// ============================================================
+// CUSTOM DATE PICKER — used for lease dates, invoice dates, payment dates
+// ============================================================
+function fmtISOForDisplay(iso) {
+  if (!iso) return '';
+  try { return new Date(iso + 'T00:00:00').toLocaleDateString('en-ZA', { day: '2-digit', month: 'short', year: 'numeric' }); }
+  catch (e) { return iso; }
+}
+// Call after inserting any modal HTML containing <input class="date-input">
+function initDatePickers(root) {
+  (root || document).querySelectorAll('input.date-input').forEach(el => {
+    if (el.dataset.dpInit) return;
+    el.dataset.dpInit = '1';
+    const iso = el.value || '';
+    el.dataset.iso = iso;
+    el.value = iso ? fmtISOForDisplay(iso) : '';
+    el.setAttribute('readonly', 'readonly');
+    el.setAttribute('placeholder', 'Select date');
+    el.addEventListener('click', () => openDatePicker(el));
+  });
+}
+// Read the ISO (YYYY-MM-DD) value of a date-input by element id
+function dv(id) {
+  const el = document.getElementById(id);
+  return el ? (el.dataset.iso || '') : '';
+}
+
+let _dpState = null;
+function openDatePicker(inputEl) {
+  closeDatePicker();
+  const today = todayStr();
+  const seed = inputEl.dataset.iso || today;
+  const [y, m, d] = seed.split('-').map(Number);
+  _dpState = { input: inputEl, viewYear: y, viewMonth: m - 1, selDay: d, selMonth: m - 1, selYear: y };
+  const pop = document.createElement('div');
+  pop.className = 'date-popover';
+  pop.id = 'date-popover';
+  document.body.appendChild(pop);
+  renderDatePopover();
+  positionDatePopover(inputEl);
+  setTimeout(() => document.addEventListener('mousedown', handleDatePopoverOutsideClick), 0);
+  window.addEventListener('resize', _dpRepositionHandler);
+}
+function _dpRepositionHandler() { if (_dpState) positionDatePopover(_dpState.input); }
+function positionDatePopover(inputEl) {
+  const pop = document.getElementById('date-popover');
+  if (!pop) return;
+  const rect = inputEl.getBoundingClientRect();
+  const popW = 268;
+  let left = rect.left;
+  if (left + popW > window.innerWidth - 12) left = window.innerWidth - popW - 12;
+  let top = rect.bottom + 6;
+  pop.style.top = top + 'px';
+  pop.style.left = left + 'px';
+  // Flip above the input if there's no room below
+  requestAnimationFrame(() => {
+    const popRect = pop.getBoundingClientRect();
+    if (popRect.bottom > window.innerHeight - 10) {
+      pop.style.top = (rect.top - popRect.height - 6) + 'px';
+    }
+  });
+}
+function closeDatePicker() {
+  const pop = document.getElementById('date-popover');
+  if (pop) pop.remove();
+  document.removeEventListener('mousedown', handleDatePopoverOutsideClick);
+  window.removeEventListener('resize', _dpRepositionHandler);
+  _dpState = null;
+}
+function handleDatePopoverOutsideClick(e) {
+  const pop = document.getElementById('date-popover');
+  if (pop && !pop.contains(e.target) && e.target !== _dpState?.input) closeDatePicker();
+}
+function dpChevron(dir) {
+  return dir === 'left'
+    ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>`
+    : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>`;
+}
+function renderDatePopover() {
+  const st = _dpState; if (!st) return;
+  const pop = document.getElementById('date-popover'); if (!pop) return;
+  const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const first = new Date(st.viewYear, st.viewMonth, 1);
+  const startDow = first.getDay();
+  const daysInMonth = new Date(st.viewYear, st.viewMonth + 1, 0).getDate();
+  const todayISO = todayStr();
+  let cells = '';
+  for (let i = 0; i < startDow; i++) cells += `<div class="dp-cell dp-empty"></div>`;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${st.viewYear}-${String(st.viewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const isSel = st.selYear === st.viewYear && st.selMonth === st.viewMonth && st.selDay === d;
+    const isToday = iso === todayISO;
+    cells += `<div class="dp-cell ${isSel ? 'dp-selected' : ''} ${isToday && !isSel ? 'dp-today' : ''}" onclick="pickDate(${d})">${d}</div>`;
+  }
+  pop.innerHTML = `
+    <div class="dp-header">
+      <div class="dp-nav" onclick="dpChangeMonth(-1)">${dpChevron('left')}</div>
+      <div class="dp-title">${monthNames[st.viewMonth]} ${st.viewYear}</div>
+      <div class="dp-nav" onclick="dpChangeMonth(1)">${dpChevron('right')}</div>
+    </div>
+    <div class="dp-grid dp-dow">
+      <div>Su</div><div>Mo</div><div>Tu</div><div>We</div><div>Th</div><div>Fr</div><div>Sa</div>
+    </div>
+    <div class="dp-grid">${cells}</div>
+    <div class="dp-footer">
+      <button type="button" class="dp-today-btn" onclick="dpGoToday()">Today</button>
+      <button type="button" class="dp-clear-btn" onclick="dpClear()">Clear</button>
+    </div>
+  `;
+}
+function dpChangeMonth(delta) {
+  const st = _dpState; if (!st) return;
+  st.viewMonth += delta;
+  if (st.viewMonth < 0) { st.viewMonth = 11; st.viewYear--; }
+  if (st.viewMonth > 11) { st.viewMonth = 0; st.viewYear++; }
+  renderDatePopover();
+}
+function pickDate(d) {
+  const st = _dpState; if (!st) return;
+  st.selDay = d; st.selMonth = st.viewMonth; st.selYear = st.viewYear;
+  const iso = `${st.viewYear}-${String(st.viewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  st.input.dataset.iso = iso;
+  st.input.value = fmtISOForDisplay(iso);
+  st.input.dispatchEvent(new Event('change', { bubbles: true }));
+  closeDatePicker();
+}
+function dpGoToday() {
+  const t = todayStr().split('-').map(Number);
+  const st = _dpState; if (!st) return;
+  st.viewYear = t[0]; st.viewMonth = t[1] - 1;
+  pickDate(t[2]);
+}
+function dpClear() {
+  const st = _dpState; if (!st) return;
+  st.input.dataset.iso = '';
+  st.input.value = '';
+  st.input.dispatchEvent(new Event('change', { bubbles: true }));
+  closeDatePicker();
+}
+
+// ============================================================
+// HELPERS
+// ============================================================
+function fmt(n) {
+  if (n == null) return '—';
+  const symbol = (CURRENCIES[state.currency] || CURRENCIES.ZAR).symbol;
+  return symbol + '\u00A0' + Number(n).toLocaleString('en-ZA', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+}
+function fmtDate(d) {
+  if (!d) return '—';
+  try { return new Date(d + 'T00:00:00').toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' }); }
+  catch(e) { return d; }
+}
+function initials(name) {
+  if (!name) return '?';
+  return name.split(' ').map(n => n[0]).slice(0,2).join('').toUpperCase();
+}
+function currentMonth() {
+  const n = new Date();
+  return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}`;
+}
+function todayStr() { return new Date().toISOString().split('T')[0]; }
+function formatTopbarDate() {
+  return new Date().toLocaleDateString('en-ZA', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
+}
+
+// Property type → SVG icon (no emoji)
+function propTypeIcon(type) {
+  const icons = {
+    apartment: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 22V12h6v10"/><path d="M9 7h1m4 0h1M9 12h1m4 0h1"/></svg>`,
+    house:     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`,
+    office:    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 9h18M9 21V9"/></svg>`,
+    mixed:     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="7" width="20" height="15" rx="1"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>`,
+  };
+  return icons[type] || icons.office;
+}
+
+// Collection ring — blue to match screenshot
+function ring(rate, size=68) {
+  const r = size/2 - 6;
+  const c = 2*Math.PI*r;
+  const fill = Math.min(rate/100,1)*c;
+  const stroke = rate>=90 ? '#059669' : rate>=70 ? '#2563EB' : '#DC2626';
+  const trackStroke = 'var(--border)';
+  const cx=size/2, cy=size/2;
+  const fs=size*0.21, sfs=size*0.125;
+  return `<svg class="ring-svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+    <circle class="ring-track" cx="${cx}" cy="${cy}" r="${r}" stroke="${trackStroke}" stroke-width="5"/>
+    <circle class="ring-fill" cx="${cx}" cy="${cy}" r="${r}" stroke="${stroke}" stroke-width="5"
+      stroke-dasharray="${c}" stroke-dashoffset="${c-fill}"
+      transform="rotate(-90 ${cx} ${cy})" style="transition:stroke-dashoffset 1s cubic-bezier(.17,.67,.35,1)"/>
+    <text class="ring-label" x="${cx}" y="${cy-2}" font-size="${fs}">${Math.round(rate)}%</text>
+    <text class="ring-sub" x="${cx}" y="${cy+fs*0.9}" font-size="${sfs}">collected</text>
+  </svg>`;
+}
+
+function payBadge(status) {
+  if (status==='matched') return '<span class="badge badge-success">Paid</span>';
+  if (status==='partial') return '<span class="badge badge-warn">Partial</span>';
+  return '<span class="badge badge-muted">Unmatched</span>';
+}
+function leaseTag(days) {
+  if (days==null) return '';
+  if (days<0) return '<span class="badge badge-danger">Expired</span>';
+  if (days<=60) return `<span class="badge badge-warn">${days}d left</span>`;
+  return '';
+}
+
+// ============================================================
+// SIDEBAR MOBILE
+// ============================================================
+function openMobileSidebar() {
+  document.querySelector('.sidebar')?.classList.add('open');
+  document.getElementById('sidebar-overlay')?.classList.add('visible');
+}
+function closeMobileSidebar() {
+  document.querySelector('.sidebar')?.classList.remove('open');
+  document.getElementById('sidebar-overlay')?.classList.remove('visible');
+}
+
+// ============================================================
+// THEME TOGGLE
+// ============================================================
+function toggleDark() {
+  state.darkMode = !state.darkMode;
+  document.body.classList.toggle('dark', state.darkMode);
+  localStorage.setItem('rendux_dark', state.darkMode);
+  // Update toggle icon
+  const btn = document.getElementById('theme-btn');
+  if (btn) btn.innerHTML = state.darkMode ? iconSun() : iconMoon();
+}
+
+// ============================================================
+// RENDER ROOT
+// ============================================================
+function render() {
+  const root = document.getElementById('root');
+  if (!state.token) {
+    root.innerHTML = renderAuth();
+    bindAuth();
+    return;
+  }
+  root.innerHTML = `
+    <div id="app">
+      ${renderSidebar()}
+      <div class="main">
+        <div class="topbar">
+          <button class="topbar-hamburger" onclick="openMobileSidebar()" aria-label="Menu">
+            ${iconMenu()}
+          </button>
+          <div class="topbar-left">
+            <div class="topbar-title" id="topbar-title">${viewTitle()}</div>
+            <div class="topbar-sub">${formatTopbarDate()} &middot; ${state.user?.full_name||''}</div>
+          </div>
+          <div class="topbar-actions" id="topbar-actions">
+            ${renderTopbarActions()}
+          </div>
+        </div>
+        <div class="content-area" id="content-area">
+          <div class="loading-screen"><div class="spinner"></div></div>
+        </div>
+      </div>
+    </div>
+  `;
+  loadView();
+}
+
+// Refresh only the content area — no sidebar flicker
+function refreshContent() {
+  document.getElementById('topbar-title').textContent = viewTitle();
+  document.getElementById('topbar-actions').innerHTML = renderTopbarActions();
+  const ca = document.getElementById('content-area');
+  if (ca) { ca.innerHTML = '<div class="loading-screen"><div class="spinner"></div></div>'; }
+  loadView();
+  // Update nav items
+  document.querySelectorAll('.nav-item[data-view]').forEach(el => {
+    el.classList.toggle('active', el.dataset.view === state.currentView);
+  });
+  // Update property pills
+  document.querySelectorAll('.prop-pill[data-pid]').forEach(el => {
+    el.classList.toggle('active', el.dataset.pid === state.selectedPropertyId);
+  });
+  closeMobileSidebar();
+}
+
+function viewTitle() {
+  return { dashboard:'Portfolio overview', properties:'Properties', tenants:'Tenants', payments:'Payments' }[state.currentView] || '';
+}
+
+function renderTopbarActions() {
+  const prop = getProp();
+  if (state.currentView==='tenants' && prop)
+    return `<button class="btn btn-ghost btn-sm" onclick="showImportTenantsCSVModal('${prop.id}')" style="margin-right:8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Import CSV</button>
+    <button class="btn btn-primary btn-sm" onclick="showAddTenantModal('${prop.id}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="13" height="13"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add Tenant</button>`;
+  if (state.currentView==='payments' && prop)
+    return `<button class="btn btn-ghost btn-sm" onclick="showImportCSVModal('${prop.id}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Import CSV</button>
+    <button class="btn btn-primary btn-sm" onclick="showAddPaymentModal('${prop.id}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="13" height="13"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Record Payment</button>`;
+  if (state.currentView==='properties')
+    return `<button class="btn btn-primary btn-sm" onclick="showAddPropertyModal()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="13" height="13"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add Property</button>`;
+  if (state.currentView==='dashboard')
+    return `<button class="btn btn-primary btn-sm" onclick="showAddPropertyModal()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="13" height="13"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add property</button>`;
+  return '';
+}
+
+// ============================================================
+// SIDEBAR
+// ============================================================
+function renderSidebar() {
+  const nav = [
+    { id:'dashboard', icon: iconGrid(), label:'Dashboard' },
+    { id:'properties', icon: iconBuilding(), label:'Properties' },
+    { id:'tenants', icon: iconUsers(), label:'Tenants' },
+    { id:'payments', icon: iconCard(), label:'Payments' },
+  ];
+  const pills = state.properties.map(p => `
+    <div class="prop-pill ${p.id===state.selectedPropertyId?'active':''}" data-pid="${p.id}" title="${p.name}"
+      onclick="selectProp('${p.id}')">
+      <div class="prop-pill-icon">${propTypeIcon(p.property_type)}</div>
+      <div class="prop-pill-text">
+        <div class="prop-pill-name">${p.name}</div>
+        <div class="prop-pill-count">${p.active_tenants||0} tenants</div>
+      </div>
+    </div>
+  `).join('');
+
+  return `
+    <aside class="sidebar">
+      <div class="sidebar-logo">
+        <div class="logo-mark">
+          <div class="logo-badge"><span class="logo-dot"></span></div>
+          <div><span class="nav-label">Rendux</span><div class="logo-sub">Property Management</div></div>
+        </div>
+      </div>
+      <div class="sidebar-props">
+        <div class="sidebar-section-label">Portfolio</div>
+        ${pills}
+        <div class="prop-add-btn" onclick="showAddPropertyModal()" title="Add property">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>Add property</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav">
+        ${nav.map(n=>`
+          <div class="nav-item ${state.currentView===n.id?'active':''}" data-view="${n.id}" onclick="setView('${n.id}')" title="${n.label}">
+            ${n.icon} <span class="nav-label">${n.label}</span>
+          </div>
+        `).join('')}
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="user-row">
+          <div class="user-avatar">${initials(state.user?.full_name||'U')}</div>
+          <div class="user-text" style="flex:1;min-width:0">
+            <div class="user-name">${state.user?.full_name||'User'}</div>
+            <div class="user-email">${state.user?.email||''}</div>
+          </div>
+        </div>
+        <div class="sidebar-actions">
+          <button class="icon-btn" id="theme-btn" onclick="toggleDark()" title="Toggle theme">
+            ${state.darkMode ? iconSun() : iconMoon()}
+          </button>
+          <button class="icon-btn" onclick="showSettingsModal()" title="Invoice settings" style="margin-left:8px">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <button class="icon-btn" onclick="logout()" title="Sign out" style="margin-left:auto">
+            ${iconLogout()}
+          </button>
+        </div>
+      </div>
+    </aside>
+  `;
+}
+
+function selectProp(id) {
+  state.selectedPropertyId = id;
+  localStorage.setItem('rendux_prop', id);
+  refreshContent();
+}
+
+function setView(view) {
+  state.currentView = view;
+  refreshContent();
+}
+
+// ============================================================
+// AUTH
+// ============================================================
+function renderAuth() {
+  return `
+    <div class="auth-wrap">
+      <div class="auth-card">
+        <div class="auth-logo-wrap">
+          <div class="auth-logo-mark"><div class="auth-logo-badge"><span class="logo-dot"></span></div>Rendux</div>
+          <div class="auth-tagline">Property management for South African landlords</div>
+        </div>
+        <div class="auth-tabs">
+          <button class="auth-tab active" id="tab-login" onclick="switchTab('login')">Sign in</button>
+          <button class="auth-tab" id="tab-register" onclick="switchTab('register')">Create account</button>
+        </div>
+        <div id="auth-err" class="error-box" style="display:none"></div>
+        <div id="form-login">
+          <div class="auth-demo">
+            ${iconKey()}
+            <span><strong>Demo:</strong>&nbsp; demo@rendux.com &nbsp;/&nbsp; demo123456</span>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Email address</label>
+            <input class="form-input" id="l-email" type="email" placeholder="you@example.com" autocomplete="email">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Password</label>
+            <input class="form-input" id="l-pw" type="password" placeholder="Your password" autocomplete="current-password">
+          </div>
+          <button class="btn btn-primary btn-full" id="login-btn" onclick="doLogin()">Sign in</button>
+        </div>
+        <div id="form-register" style="display:none">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Full name</label>
+              <input class="form-input" id="r-name" type="text" placeholder="Your name">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Phone</label>
+              <input class="form-input" id="r-phone" type="tel" placeholder="+27 82 000 0000">
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Email address</label>
+            <input class="form-input" id="r-email" type="email" placeholder="you@example.com">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Password</label>
+            <input class="form-input" id="r-pw" type="password" placeholder="At least 8 characters">
+          </div>
+          <button class="btn btn-primary btn-full" id="reg-btn" onclick="doRegister()">Create account</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+function switchTab(t) {
+  document.getElementById('tab-login').classList.toggle('active', t==='login');
+  document.getElementById('tab-register').classList.toggle('active', t==='register');
+  document.getElementById('form-login').style.display = t==='login'?'':'none';
+  document.getElementById('form-register').style.display = t==='register'?'':'none';
+  document.getElementById('auth-err').style.display='none';
+}
+function bindAuth() {
+  ['l-email','l-pw'].forEach(id=>{ const el=document.getElementById(id); if(el) el.addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();}); });
+  ['r-name','r-email','r-pw','r-phone'].forEach(id=>{ const el=document.getElementById(id); if(el) el.addEventListener('keydown',e=>{if(e.key==='Enter')doRegister();}); });
+}
+async function doLogin() {
+  const email=document.getElementById('l-email').value.trim();
+  const pw=document.getElementById('l-pw').value;
+  const btn=document.getElementById('login-btn');
+  const errEl=document.getElementById('auth-err');
+  errEl.style.display='none'; btn.disabled=true; btn.textContent='Signing in…';
+  try {
+    const res=await API.post('/auth/login',{email,password:pw});
+    state.token=res.token; state.user={full_name:res.full_name,email};
+    localStorage.setItem('rendux_token',res.token);
+    localStorage.setItem('rendux_user',JSON.stringify(state.user));
+    await loadProperties();
+    render(); toast('Welcome back, '+res.full_name+'!','success');
+  } catch(e) { errEl.textContent=e.message; errEl.style.display=''; btn.disabled=false; btn.textContent='Sign in'; }
+}
+async function doRegister() {
+  const full_name=document.getElementById('r-name').value.trim();
+  const email=document.getElementById('r-email').value.trim();
+  const password=document.getElementById('r-pw').value;
+  const phone=document.getElementById('r-phone').value.trim();
+  const btn=document.getElementById('reg-btn');
+  const errEl=document.getElementById('auth-err');
+  errEl.style.display='none'; btn.disabled=true; btn.textContent='Creating account…';
+  try {
+    const res=await API.post('/auth/register',{full_name,email,password,phone});
+    state.token=res.token; state.user={full_name,email};
+    localStorage.setItem('rendux_token',res.token);
+    localStorage.setItem('rendux_user',JSON.stringify(state.user));
+    await loadProperties();
+    render(); toast('Welcome to Rendux!','success');
+  } catch(e) { errEl.textContent=e.message; errEl.style.display=''; btn.disabled=false; btn.textContent='Create account'; }
+}
+function logout() {
+  state.token=null; state.user=null; state.properties=[];
+  localStorage.removeItem('rendux_token'); localStorage.removeItem('rendux_user');
+  render();
+}
+
+// ============================================================
+// DATA
+// ============================================================
+async function loadProperties() {
+  state.properties = await API.get('/properties');
+  if (!state.selectedPropertyId && state.properties.length>0) {
+    state.selectedPropertyId = state.properties[0].id;
+    localStorage.setItem('rendux_prop', state.selectedPropertyId);
+  }
+  // Ensure selected id is still valid
+  if (!state.properties.find(p=>p.id===state.selectedPropertyId) && state.properties.length>0) {
+    state.selectedPropertyId = state.properties[0].id;
+  }
+}
+
+async function loadView() {
+  const el = document.getElementById('content-area');
+  if (!el) return;
+  try {
+    if (state.currentView==='dashboard') await renderDashboard(el);
+    else if (state.currentView==='properties') await renderPropertiesView(el);
+    else if (state.currentView==='tenants') await renderTenantsView(el);
+    else if (state.currentView==='payments') await renderPaymentsView(el);
+  } catch(e) {
+    el.innerHTML = `<div class="error-box" style="margin-top:20px">Failed to load: ${e.message}</div>`;
+  }
+}
+
+// ============================================================
+// DASHBOARD VIEW
+// ============================================================
+async function renderDashboard(el) {
+  const dash = await API.get('/dashboard');
+  const rate = dash.overall_collection_rate;
+  const rClass = rate>=90?'green': rate>=70?'blue':'danger';
+
+  // Real collection history for the last 6 months
+  let hist = { months: [] };
+  try { hist = await API.get('/dashboard/collection-history'); } catch(e) {}
+  const chartSVG = buildBarChart(hist.months || []);
+  const monthsWithData = (hist.months || []).filter(m => m.collected > 0);
+  const avgRate = monthsWithData.length
+    ? (monthsWithData.reduce((s, m) => s + m.rate, 0) / monthsWithData.length).toFixed(1)
+    : rate;
+
+  // Recent payments across all properties
+  let recentPays = [];
+  for (const p of state.properties) {
+    try {
+      const pays = await API.get(`/properties/${p.id}/payments?month=${currentMonth()}`);
+      pays.forEach(pay => { pay._propName = p.name; });
+      recentPays = recentPays.concat(pays);
+    } catch(e) {}
+  }
+  recentPays.sort((a,b)=> new Date(b.date_received)-new Date(a.date_received));
+  const recent = recentPays.slice(0,6);
+
+  el.innerHTML = `
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-card-label">Monthly Rent Roll</div>
+        <div class="stat-card-value" style="font-size:26px">${fmt(dash.total_monthly_rent_roll)}</div>
+        <div class="stat-card-sub">Expected this month</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-label">Collected</div>
+        <div class="stat-card-value green" style="font-size:26px">${fmt(dash.collected_this_month)}</div>
+        <div class="stat-card-sub">${fmt(dash.total_monthly_rent_roll - dash.collected_this_month)} outstanding</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-label">Collection Rate</div>
+        <div class="stat-card-value ${rClass}">${rate}%</div>
+        <div class="progress-bar"><div class="progress-fill ${rClass}" style="width:${rate}%"></div></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-label">Active Alerts</div>
+        <div class="stat-card-value warn">${dash.late_payments + dash.partial_payments}</div>
+        <div class="stat-card-sub">${dash.late_payments} late &middot; ${dash.partial_payments} partial &middot; ${dash.expiring_soon} expiring</div>
+      </div>
+    </div>
+
+    <div class="mid-row">
+      <div class="portfolio-card">
+        <div class="portfolio-card-label">Portfolio</div>
+        <div class="portfolio-big">${dash.total_properties}</div>
+        <div class="portfolio-big-label">properties</div>
+        <div class="portfolio-row">
+          <div class="portfolio-num">${dash.active_tenants}</div>
+          <div class="portfolio-row-label">tenants</div>
+          <span style="color:var(--border-mid)">&middot;</span>
+          <div class="portfolio-num">${dash.total_units}</div>
+          <div class="portfolio-row-label">units</div>
+        </div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-header">
+          <span class="chart-title">Collection — Last 6 months</span>
+          <span class="chart-avg">Avg <span>${avgRate}%</span></span>
+        </div>
+        <div class="chart-area">${chartSVG}</div>
+      </div>
+    </div>
+
+    <div style="margin-bottom:16px">
+      <div class="recent-pay-header">
+        <span class="section-title">Your properties</span>
+        <span class="link-btn" onclick="setView('properties')">View all</span>
+      </div>
+      <div class="properties-grid">
+        ${state.properties.map(p=>renderPropCard(p)).join('')}
+      </div>
+    </div>
+
+    <div style="margin-top:24px">
+      <div class="recent-pay-header">
+        <span class="section-title">Recent payments</span>
+        <span class="link-btn" onclick="setView('payments')">View all payments</span>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Tenant</th><th>Unit</th><th>Date</th><th>Amount</th><th>Status</th>
+            </tr></thead>
+            <tbody>
+              ${recent.length===0
+                ? `<tr><td colspan="5"><div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></div><div class="empty-title">No payments this month yet</div></div></td></tr>`
+                : recent.map(p=>`
+                  <tr>
+                    <td><div class="tenant-cell"><div class="tenant-avatar">${initials(p.tenant_name||'?')}</div><div><div style="font-weight:600">${p.tenant_name||'Unknown'}</div><div class="td-muted">${p._propName||''}</div></div></div></td>
+                    <td><span class="badge badge-muted">${p.unit||'—'}</span></td>
+                    <td class="td-muted">${fmtDate(p.date_received)}</td>
+                    <td style="font-weight:700;color:var(--success)">${fmt(p.amount)}</td>
+                    <td>${payBadge(p.status)}</td>
+                  </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function buildBarChart(months) {
+  // Real monthly collected totals from /dashboard/collection-history —
+  // one bar per calendar month, ending at the current month.
+  if (!months.length || months.every(m => !m.collected)) {
+    return `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted);font-size:12.5px">
+      No payment history yet — bars appear as payments are recorded.
+    </div>`;
+  }
+  const W=520, H=110, pad=14, totalH=H+16;
+  const maxV = Math.max(...months.map(m => m.collected));
+  const step = (W - pad*2) / months.length;
+  const barW = step * 0.52;
+  const bars = months.map((m, i) => {
+    const h = m.collected > 0 ? Math.max(3, (m.collected / maxV) * (H - 24)) : 0;
+    const x = pad + i*step + (step - barW)/2;
+    const y = H - h;
+    const isCurrent = i === months.length - 1;
+    const cx = pad + i*step + step/2;
+    const leftPct = (cx/W*100).toFixed(2), topPct = (y/totalH*100).toFixed(2);
+    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}"
+        rx="4" fill="var(--blue)" fill-opacity="${isCurrent ? 1 : 0.45}"
+        onmouseenter="showChartTooltip('${m.label}',${m.rate},${Math.round(m.collected)},${leftPct},${topPct})"
+        onmouseleave="hideChartTooltip()"/>`;
+  }).join('');
+  const lbls = months.map((m, i) =>
+    `<text x="${(pad + i*step + step/2).toFixed(1)}" y="${H+13}" text-anchor="middle" font-size="10" fill="var(--text-muted)" font-family="Inter">${m.label}</text>`
+  ).join('');
+  return `<div style="position:relative;height:100%">
+    <svg width="100%" height="100%" viewBox="0 0 ${W} ${totalH}">
+      <line x1="${pad}" y1="${H}" x2="${W-pad}" y2="${H}" stroke="var(--border)" stroke-width="1"/>
+      ${bars}${lbls}
+    </svg>
+    <div class="chart-tooltip" id="chart-tooltip"></div>
+  </div>`;
+}
+function showChartTooltip(label, rate, amount, leftPct, topPct) {
+  const tip = document.getElementById('chart-tooltip');
+  if (!tip) return;
+  tip.innerHTML = `<div class="ct-month">${label}</div><div class="ct-amount">${fmt(amount)}</div><div class="ct-rate">${rate}% collected</div>`;
+  tip.style.left = leftPct + '%';
+  tip.style.top = topPct + '%';
+  tip.classList.add('visible');
+}
+function hideChartTooltip() {
+  const tip = document.getElementById('chart-tooltip');
+  if (tip) tip.classList.remove('visible');
+}
+
+// ============================================================
+// PROPERTIES VIEW
+// ============================================================
+async function renderPropertiesView(el) {
+  el.innerHTML = `
+    <div class="properties-grid">
+      ${state.properties.map(p=>renderPropCard(p)).join('')}
+      <div class="prop-card-add" onclick="showAddPropertyModal()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <div class="prop-card-add-label">Add property</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderPropCard(p) {
+  const alerts = [];
+  if (p.late_payments>0) alerts.push(`<span class="badge badge-warn">${p.late_payments} late</span>`);
+  if (p.partial_payments>0) alerts.push(`<span class="badge badge-warn">${p.partial_payments} partial</span>`);
+  if (p.expiring_soon>0) alerts.push(`<span class="badge badge-gold">${p.expiring_soon} expiring</span>`);
+  if (!alerts.length) alerts.push('<span class="badge badge-success">All good</span>');
+  return `
+    <div class="prop-card" onclick="openPropDetail('${p.id}')">
+      <div class="prop-card-inner">
+        <div class="prop-card-top">
+          <div class="prop-card-info">
+            <div class="prop-card-name">${p.name}</div>
+            <div class="prop-card-addr">${p.address}, ${p.city}</div>
+            <div class="prop-card-type">${p.property_type} &middot; ${p.units_count} units</div>
+          </div>
+          ${ring(p.collection_rate||0, 68)}
+        </div>
+        <div class="prop-metrics">
+          <div>
+            <div class="pm-label">Rent Roll</div>
+            <div class="pm-value">${fmt(p.total_monthly_rent)}</div>
+          </div>
+          <div>
+            <div class="pm-label">Collected</div>
+            <div class="pm-value collected">${fmt(p.collected_this_month)}</div>
+          </div>
+          <div>
+            <div class="pm-label">Tenants</div>
+            <div class="pm-value">${p.active_tenants}</div>
+          </div>
+        </div>
+        <div class="prop-card-footer">
+          <div class="prop-card-alerts">${alerts.join('')}</div>
+          <div class="prop-card-cta">View <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function openPropDetail(id) {
+  state.selectedPropertyId = id;
+  localStorage.setItem('rendux_prop', id);
+  state.currentView = 'tenants';
+  render(); // full render needed to update sidebar selection too
+}
+
+// ============================================================
+// TENANTS VIEW
+// ============================================================
+async function renderTenantsView(el) {
+  const prop = getProp();
+  if (!prop) {
+    el.innerHTML = `<div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="2" width="16" height="20" rx="1"/></svg></div><div class="empty-title">No property selected</div><div class="empty-desc">Add a property first.</div><button class="btn btn-primary" onclick="showAddPropertyModal()">Add property</button></div>`;
+    return;
+  }
+  const tenants = await API.get(`/properties/${prop.id}/tenants`);
+  window._tenants = tenants;
+  window._propId = prop.id;
+
+  el.innerHTML = `
+    <div class="filter-bar">
+      <input class="search-input" id="t-search" placeholder="Search tenants or units…" oninput="filterTenants()">
+    </div>
+    <div class="card">
+      <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+        <span class="card-title">${prop.name}</span>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <span class="badge badge-muted">${tenants.length} tenants</span>
+          ${tenants.length > 0 ? `
+            <button class="btn btn-ghost btn-sm" onclick="openPropertyInvoiceModal('${prop.id}', 'download')" style="font-size:12px; padding:6px 10px; display:inline-flex; align-items:center; gap:4px;" title="Download All Invoices (ZIP)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Batch PDF (ZIP)
+            </button>
+            <button class="btn btn-ghost btn-sm" onclick="openPropertyInvoiceModal('${prop.id}', 'email')" style="font-size:12px; padding:6px 10px; display:inline-flex; align-items:center; gap:4px; color:var(--blue);" title="Email Invoices to All Active Tenants">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+              Email All Invoices
+            </button>
+            <button class="btn btn-ghost btn-sm" onclick="showInvoiceSendsModal('${prop.id}')" style="font-size:12px; padding:6px 10px; display:inline-flex; align-items:center; gap:4px;" title="View sent invoice history and delivery status">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+              Sent Invoices
+            </button>
+          ` : ''}
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>Unit</th><th>Tenant</th><th>Contact</th>
+            <th>Monthly Rent</th><th>This Month</th><th>Lease End</th><th></th>
+          </tr></thead>
+          <tbody id="t-body">
+            ${tenants.length===0
+              ? `<tr><td colspan="7"><div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></div><div class="empty-title">No tenants yet</div><div class="empty-desc">Add your first tenant to this property.</div><button class="btn btn-primary" onclick="showAddTenantModal('${prop.id}')">Add tenant</button></div></td></tr>`
+              : tenants.map(t=>renderTenantRow(t, prop.id)).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderTenantRow(t, propId) {
+  const pay = t.payment_this_month;
+  let payCell = '<span class="badge badge-danger">Not paid</span>';
+  if (pay) payCell = pay.status==='matched'
+    ? `<span class="badge badge-success">${fmt(pay.amount)}</span>`
+    : `<span class="badge badge-warn">Partial ${fmt(pay.amount)}</span>`;
+  return `<tr data-name="${(t.name||'').toLowerCase()}" data-unit="${(t.unit||'').toLowerCase()}">
+    <td><span class="badge badge-blue">${t.unit}</span></td>
+    <td><div class="tenant-cell"><div class="tenant-avatar">${initials(t.name)}</div><div><strong>${t.name}</strong>${t.id_number ? `<br><span style="font-size:10px;color:var(--text-muted)">ID: ${t.id_number}</span>` : ''}</div></div></td>
+    <td class="td-muted">${t.email||'—'}<br><span style="font-size:11px">${t.phone||''}</span></td>
+    <td style="font-weight:600">${fmt(t.monthly_rent)}</td>
+    <td>${payCell}</td>
+    <td class="td-muted">${fmtDate(t.lease_end)} ${leaseTag(t.days_until_lease_end)}</td>
+    <td class="td-actions">
+      <button class="btn btn-ghost btn-sm btn-icon" onclick="openInvoiceModal('${t.id}','download')" title="Download Invoice">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
+      </button>
+      <button class="btn btn-ghost btn-sm btn-icon" onclick="openInvoiceModal('${t.id}','email')" title="Email Invoice via Brevo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+      </button>
+      <button class="btn btn-ghost btn-sm btn-icon" onclick="showTenantHistoryModal('${t.id}')" title="Payment History">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      </button>
+      <button class="btn btn-ghost btn-sm btn-icon" onclick="showEditTenantModal('${t.id}','${propId}')" title="Edit">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+      </button>
+      <button class="btn btn-danger btn-sm btn-icon" onclick="confirmDeleteTenant('${t.id}','${t.name}')" title="Remove">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+      </button>
+    </td>
+  </tr>`;
+}
+
+function filterTenants() {
+  const q = document.getElementById('t-search').value.toLowerCase();
+  document.querySelectorAll('#t-body tr[data-name]').forEach(r => {
+    r.style.display = r.dataset.name.includes(q)||r.dataset.unit.includes(q) ? '' : 'none';
+  });
+}
+
+// ============================================================
+// MODAL — TENANT PAYMENT HISTORY
+// ============================================================
+async function showTenantHistoryModal(tenantId) {
+  openModal(`
+    <div class="modal modal-lg" style="max-width:820px">
+      <div class="modal-header">
+        <span class="modal-title">Payment History</span>
+        <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      </div>
+      <div class="modal-body" id="hist-body">
+        <div class="loading-screen"><div class="spinner"></div></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Close</button>
+      </div>
+    </div>
+  `);
+  const body = document.getElementById('hist-body');
+  try {
+    const res = await API.get(`/tenants/${tenantId}/history`);
+    const balance = res.balance;
+    const balanceBadge = balance > 0
+      ? `<span class="badge badge-danger">${fmt(balance)} owed</span>`
+      : balance < 0
+        ? `<span class="badge badge-success">${fmt(-balance)} credit</span>`
+        : `<span class="badge badge-success">Settled</span>`;
+
+    const invoiceRows = res.invoices.map(i => `
+      <tr>
+        <td class="td-muted">${i.period}</td>
+        <td class="td-muted" style="font-family:monospace;font-size:12px">${i.invoice_number||'—'}</td>
+        <td>${fmt(i.rent_amount)}</td>
+        <td>${fmt(i.charges_total)}</td>
+        <td style="color:${i.previous_balance>0?'var(--danger)':i.previous_balance<0?'var(--success)':'inherit'}">${fmt(i.previous_balance)}</td>
+        <td style="font-weight:700">${fmt(i.total_payable)}</td>
+      </tr>
+    `).join('');
+
+    const paymentRows = res.payments.map(p => `
+      <tr>
+        <td class="td-muted">${fmtDate(p.date_received)}</td>
+        <td style="font-weight:700;color:var(--success)">${fmt(p.amount)}</td>
+        <td class="td-muted" style="font-size:12px;font-family:monospace">${p.reference||'—'}</td>
+        <td>${payBadge(p.status)}</td>
+      </tr>
+    `).join('');
+
+    body.innerHTML = `
+      <div style="display:flex;gap:10px;margin-bottom:18px;flex-wrap:wrap">
+        <span class="badge badge-muted">Charged to date: ${fmt(res.total_charged)}</span>
+        <span class="badge badge-muted">Paid to date: ${fmt(res.total_paid)}</span>
+        ${balanceBadge}
+      </div>
+      <div style="font-weight:700;font-size:13px;margin-bottom:8px">Invoices</div>
+      <div class="table-wrap" style="margin-bottom:20px">
+        <table>
+          <thead><tr><th>Period</th><th>Invoice #</th><th>Rent</th><th>Charges</th><th>Balance b/f</th><th>Total payable</th></tr></thead>
+          <tbody>${invoiceRows || '<tr><td colspan="6"><div class="empty-state"><div class="empty-title">No invoices generated yet</div></div></td></tr>'}</tbody>
+        </table>
+      </div>
+      <div style="font-weight:700;font-size:13px;margin-bottom:8px">Payments</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>Amount</th><th>Reference</th><th>Status</th></tr></thead>
+          <tbody>${paymentRows || '<tr><td colspan="4"><div class="empty-state"><div class="empty-title">No payments recorded yet</div></div></td></tr>'}</tbody>
+        </table>
+      </div>
+    `;
+  } catch (e) {
+    body.innerHTML = `<div class="error-box">${e.message}</div>`;
+  }
+}
+
+// ============================================================
+// PAYMENTS VIEW
+// ============================================================
+async function renderPaymentsView(el) {
+  const prop = getProp();
+  if (!prop) { el.innerHTML='<div class="empty-state"><div class="empty-title">No property selected</div></div>'; return; }
+  const month = currentMonth();
+  const pays = await API.get(`/properties/${prop.id}/payments?month=${month}`);
+  window._pays = pays;
+
+  el.innerHTML = `
+    <div class="filter-bar">
+      <input type="month" class="form-input" id="p-month" value="${month}" style="max-width:170px" onchange="reloadPayments('${prop.id}')">
+      <input class="search-input" id="p-search" placeholder="Search by tenant, unit, or reference…" oninput="filterPayments()">
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">${prop.name} — Payments</span>
+        <span class="badge badge-muted">${pays.length} records</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>Unit</th><th>Tenant</th><th>Amount</th>
+            <th>Reference</th><th>Date</th><th>Status</th><th></th>
+          </tr></thead>
+          <tbody id="p-body">
+            ${pays.length===0
+              ? `<tr><td colspan="7"><div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></div><div class="empty-title">No payments for this period</div><div class="empty-desc">Import a bank statement or record payments manually.</div></div></td></tr>`
+              : pays.map(p=>renderPayRow(p)).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderPayRow(p) {
+  return `<tr data-name="${(p.tenant_name||'').toLowerCase()}" data-unit="${(p.unit||'').toLowerCase()}" data-ref="${(p.reference||'').toLowerCase()}">
+    <td><span class="badge badge-blue">${p.unit||'—'}</span></td>
+    <td><div class="tenant-cell"><div class="tenant-avatar">${initials(p.tenant_name||'?')}</div><strong>${p.tenant_name||'Unknown'}</strong></div></td>
+    <td style="font-weight:700;color:var(--success)">${fmt(p.amount)}</td>
+    <td class="td-muted" style="font-size:12px;font-family:monospace">${p.reference||'—'}</td>
+    <td class="td-muted">${fmtDate(p.date_received)}</td>
+    <td>${payBadge(p.status)}</td>
+    <td class="td-actions">
+      <button class="btn btn-ghost btn-sm btn-icon" onclick="showAssignPaymentModal('${p.id}')" title="Assign to tenant">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+      </button>
+      <button class="btn btn-danger btn-sm btn-icon" onclick="confirmDeletePayment('${p.id}')" title="Delete">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+      </button>
+    </td>
+  </tr>`;
+}
+
+async function showAssignPaymentModal(paymentId) {
+  const prop = getProp();
+  if (!prop) return;
+  const pay = (window._pays || []).find(p => p.id === paymentId);
+  openModal(`
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">Assign payment to tenant</span>
+        <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      </div>
+      <div class="modal-body">
+        <div id="m-err" class="error-box" style="display:none"></div>
+        ${pay ? `<div style="font-size:13px;color:var(--text-muted);margin-bottom:14px">
+          Payment of <strong style="color:var(--success)">${fmt(pay.amount)}</strong>${pay.reference ? ` &middot; ref <span style="font-family:monospace">${pay.reference}</span>` : ''}${pay.tenant_name ? ` &middot; currently <strong>${pay.tenant_name}</strong>` : ' &middot; currently unmatched'}
+        </div>` : ''}
+        <div class="form-group">
+          <label class="form-label">Tenant</label>
+          <select class="form-select" id="assign-tenant">
+            <option value="">Loading tenants…</option>
+          </select>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted)">Status (paid / partial) is worked out automatically from the tenant's rent.</div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" id="assign-btn" onclick="submitAssignPayment('${paymentId}')">Assign</button>
+      </div>
+    </div>
+  `);
+  try {
+    const tenants = await API.get(`/properties/${prop.id}/tenants`);
+    const sel = document.getElementById('assign-tenant');
+    if (!sel) return;
+    sel.innerHTML = `<option value="">— Unassign (leave unmatched) —</option>` +
+      tenants.map(t => `<option value="${t.id}" ${pay && pay.tenant_id === t.id ? 'selected' : ''}>Unit ${t.unit} — ${t.name} (${fmt(t.monthly_rent)})</option>`).join('');
+  } catch (e) {
+    const errEl = document.getElementById('m-err');
+    if (errEl) { errEl.textContent = e.message; errEl.style.display = ''; }
+  }
+}
+
+async function submitAssignPayment(paymentId) {
+  const btn = document.getElementById('assign-btn');
+  const errEl = document.getElementById('m-err');
+  errEl.style.display = 'none';
+  const tenant_id = document.getElementById('assign-tenant').value || null;
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    const res = await API.post(`/payments/${paymentId}/assign`, { tenant_id });
+    closeModal();
+    toast(res.message || 'Payment updated', 'success');
+    const prop = getProp();
+    if (prop) reloadPayments(prop.id);
+  } catch (e) {
+    errEl.textContent = e.message; errEl.style.display = '';
+    btn.disabled = false; btn.textContent = 'Assign';
+  }
+}
+
+async function reloadPayments(propId) {
+  const month=document.getElementById('p-month').value;
+  const pays=await API.get(`/properties/${propId}/payments?month=${month}`);
+  window._pays = pays;
+  const tbody=document.getElementById('p-body');
+  if (tbody) tbody.innerHTML = pays.length===0
+    ? `<tr><td colspan="7"><div class="empty-state"><div class="empty-title">No payments for this period</div></div></td></tr>`
+    : pays.map(p=>renderPayRow(p)).join('');
+}
+
+function filterPayments() {
+  const q=document.getElementById('p-search').value.toLowerCase();
+  document.querySelectorAll('#p-body tr[data-name]').forEach(r=>{
+    r.style.display = r.dataset.name.includes(q)||r.dataset.unit.includes(q)||(r.dataset.ref||'').includes(q) ? '' : 'none';
+  });
+}
+
+// ============================================================
+// MODALS — PROPERTY
+// ============================================================
+function showAddPropertyModal() {
+  openModal(`
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">Add property</span>
+        <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      </div>
+      <div class="modal-body">
+        <div id="m-err" class="error-box" style="display:none"></div>
+        <div class="form-group">
+          <label class="form-label">Property name</label>
+          <input class="form-input" id="p-name" placeholder="e.g. Sandton Apartments">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Street address</label>
+          <input class="form-input" id="p-addr" placeholder="123 Main Street">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">City</label>
+            <input class="form-input" id="p-city" placeholder="Johannesburg">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Province</label>
+            <select class="form-select" id="p-prov">
+              <option>Gauteng</option><option>Western Cape</option><option>KwaZulu-Natal</option>
+              <option>Eastern Cape</option><option>Limpopo</option><option>Mpumalanga</option>
+              <option>North West</option><option>Free State</option><option>Northern Cape</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Property type</label>
+            <select class="form-select" id="p-type">
+              <option value="apartment">Apartment block</option>
+              <option value="house">House / Townhouse</option>
+              <option value="office">Office / Commercial</option>
+              <option value="mixed">Mixed use</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Number of units</label>
+            <input class="form-input" id="p-units" type="number" min="1" value="1">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" id="ap-btn" onclick="submitAddProp()">Add property</button>
+      </div>
+    </div>
+  `);
+}
+async function submitAddProp() {
+  const btn=document.getElementById('ap-btn');
+  const errEl=document.getElementById('m-err');
+  errEl.style.display='none'; btn.disabled=true; btn.textContent='Saving…';
+  try {
+    const prop=await API.post('/properties',{
+      name:document.getElementById('p-name').value.trim(),
+      address:document.getElementById('p-addr').value.trim(),
+      city:document.getElementById('p-city').value.trim(),
+      province:document.getElementById('p-prov').value,
+      property_type:document.getElementById('p-type').value,
+      units_count:parseInt(document.getElementById('p-units').value)||1,
+    });
+    state.properties.push(prop);
+    state.selectedPropertyId=prop.id;
+    localStorage.setItem('rendux_prop',prop.id);
+    closeModal(); toast(`"${prop.name}" added`,'success'); render();
+  } catch(e) { errEl.textContent=e.message; errEl.style.display=''; btn.disabled=false; btn.textContent='Add property'; }
+}
+
+// ============================================================
+// MODALS — TENANT
+// ============================================================
+function showAddTenantModal(propId) {
+  openModal(`
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">Add tenant</span>
+        <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      </div>
+      <div class="modal-body">
+        <div id="m-err" class="error-box" style="display:none"></div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Full name</label>
+            <input class="form-input" id="t-name" placeholder="e.g. Sipho Dlamini">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Unit number</label>
+            <input class="form-input" id="t-unit" placeholder="e.g. 1A">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Email</label>
+            <input class="form-input" id="t-email" type="email" placeholder="tenant@email.com">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Phone</label>
+            <input class="form-input" id="t-phone" type="tel" placeholder="+27 83 000 0000">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">ID / Passport Number</label>
+            <input class="form-input" id="t-idnumber" placeholder="e.g. 9001015000081">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Alternative Billing Address</label>
+            <input class="form-input" id="t-billing" placeholder="e.g. 399 York Avenue, Ferndale">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Monthly rent (R)</label>
+          <input class="form-input" id="t-rent" type="number" min="1" placeholder="e.g. 9500">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Lease start</label>
+            <input class="form-input date-input" id="t-start" type="text">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Lease end</label>
+            <input class="form-input date-input" id="t-end" type="text">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" id="at-btn" onclick="submitAddTenant('${propId}')">Add tenant</button>
+      </div>
+    </div>
+  `);
+  initDatePickers();
+}
+async function submitAddTenant(propId) {
+  const btn=document.getElementById('at-btn');
+  const errEl=document.getElementById('m-err');
+  errEl.style.display='none'; btn.disabled=true; btn.textContent='Saving…';
+  try {
+    await API.post(`/properties/${propId}/tenants`,{
+      name:document.getElementById('t-name').value.trim(),
+      unit:document.getElementById('t-unit').value.trim(),
+      email:document.getElementById('t-email').value.trim(),
+      phone:document.getElementById('t-phone').value.trim(),
+      monthly_rent:parseFloat(document.getElementById('t-rent').value),
+      lease_start:dv('t-start'),
+      lease_end:dv('t-end'),
+      id_number:document.getElementById('t-idnumber').value.trim(),
+      billing_address:document.getElementById('t-billing').value.trim(),
+    });
+    closeModal(); toast('Tenant added','success');
+    await loadProperties(); render();
+  } catch(e) { errEl.textContent=e.message; errEl.style.display=''; btn.disabled=false; btn.textContent='Add tenant'; }
+}
+
+function showEditTenantModal(tid, propId) {
+  const t=(window._tenants||[]).find(x=>x.id===tid);
+  if(!t) return;
+  openModal(`
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">Edit tenant</span>
+        <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      </div>
+      <div class="modal-body">
+        <div id="m-err" class="error-box" style="display:none"></div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">Full name</label><input class="form-input" id="et-name" value="${t.name||''}"></div>
+          <div class="form-group"><label class="form-label">Unit</label><input class="form-input" id="et-unit" value="${t.unit||''}"></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">Email</label><input class="form-input" id="et-email" type="email" value="${t.email||''}"></div>
+          <div class="form-group"><label class="form-label">Phone</label><input class="form-input" id="et-phone" value="${t.phone||''}"></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">ID / Passport Number</label><input class="form-input" id="et-idnumber" value="${t.id_number||''}" placeholder="e.g. 9001015000081"></div>
+          <div class="form-group"><label class="form-label">Alternative Billing Address</label><input class="form-input" id="et-billing" value="${t.billing_address||''}" placeholder="e.g. 399 York Avenue, Ferndale"></div>
+        </div>
+        <div class="form-group"><label class="form-label">Monthly rent (R)</label><input class="form-input" id="et-rent" type="number" value="${t.monthly_rent||''}"></div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">Lease start</label><input class="form-input date-input" id="et-start" type="text" value="${t.lease_start||''}"></div>
+          <div class="form-group"><label class="form-label">Lease end</label><input class="form-input date-input" id="et-end" type="text" value="${t.lease_end||''}"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status</label>
+          <select class="form-select" id="et-status">
+            <option value="active" ${t.status==='active'?'selected':''}>Active</option>
+            <option value="inactive" ${t.status==='inactive'?'selected':''}>Inactive (moved out)</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" id="et-btn" onclick="submitEditTenant('${tid}')">Save changes</button>
+      </div>
+    </div>
+  `);
+  initDatePickers();
+}
+async function submitEditTenant(tid) {
+  const btn=document.getElementById('et-btn');
+  const errEl=document.getElementById('m-err');
+  errEl.style.display='none'; btn.disabled=true; btn.textContent='Saving…';
+  try {
+    await API.put(`/tenants/${tid}`,{
+      name:document.getElementById('et-name').value.trim(),
+      unit:document.getElementById('et-unit').value.trim(),
+      email:document.getElementById('et-email').value.trim(),
+      phone:document.getElementById('et-phone').value.trim(),
+      monthly_rent:parseFloat(document.getElementById('et-rent').value),
+      lease_start:dv('et-start'),
+      lease_end:dv('et-end'),
+      status:document.getElementById('et-status').value,
+      id_number:document.getElementById('et-idnumber').value.trim(),
+      billing_address:document.getElementById('et-billing').value.trim(),
+    });
+    closeModal(); toast('Tenant updated','success');
+    await loadProperties(); render();
+  } catch(e) { errEl.textContent=e.message; errEl.style.display=''; btn.disabled=false; btn.textContent='Save changes'; }
+}
+function confirmDeleteTenant(id, name) {
+  openModal(`
+    <div class="modal">
+      <div class="modal-header"><span class="modal-title">Remove tenant</span><button class="modal-close" onclick="closeModal()">&#x2715;</button></div>
+      <div class="modal-body">
+        <p>Remove <strong>${name}</strong> from this property?</p>
+        <p style="color:var(--text-muted);font-size:13px;margin-top:8px">Payment history is preserved.</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-danger" onclick="doDeleteTenant('${id}')">Remove tenant</button>
+      </div>
+    </div>
+  `);
+}
+async function doDeleteTenant(id) {
+  try {
+    const r=await API.del(`/tenants/${id}`);
+    closeModal(); toast(r.message||'Tenant removed','info');
+    await loadProperties(); render();
+  } catch(e) { toast(e.message,'error'); }
+}
+
+// ============================================================
+// MODALS — PAYMENT
+// ============================================================
+function showAddPaymentModal(propId) {
+  const tenants=window._tenants||[];
+  openModal(`
+    <div class="modal">
+      <div class="modal-header">
+        <span class="modal-title">Record payment</span>
+        <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      </div>
+      <div class="modal-body">
+        <div id="m-err" class="error-box" style="display:none"></div>
+        <div class="form-group">
+          <label class="form-label">Tenant</label>
+          <select class="form-select" id="pay-t" onchange="autoFill()">
+            <option value="">— Select tenant —</option>
+            ${tenants.filter(t=>t.status==='active').map(t=>`<option value="${t.id}" data-rent="${t.monthly_rent}">${t.unit} — ${t.name} (${fmt(t.monthly_rent)}/mo)</option>`).join('')}
+            <option value="__other__">Other / Unassigned</option>
+          </select>
+        </div>
+        <div id="pay-name-wrap" style="display:none" class="form-group">
+          <label class="form-label">Payer name</label>
+          <input class="form-input" id="pay-name" placeholder="Name on payment">
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">Amount (R)</label><input class="form-input" id="pay-amt" type="number" min="1" placeholder="0.00"></div>
+          <div class="form-group"><label class="form-label">Date received</label><input class="form-input date-input" id="pay-date" type="text" value="${todayStr()}"></div>
+        </div>
+        <div class="form-group"><label class="form-label">Bank reference</label><input class="form-input" id="pay-ref" placeholder="e.g. SIPHO DLAMINI JUN2026"></div>
+        <div class="form-group"><label class="form-label">Notes (optional)</label><input class="form-input" id="pay-notes" placeholder="e.g. Paid via EFT"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" id="ap-btn" onclick="submitAddPayment('${propId}')">Record payment</button>
+      </div>
+    </div>
+  `);
+  initDatePickers();
+}
+function autoFill() {
+  const sel=document.getElementById('pay-t');
+  const opt=sel.options[sel.selectedIndex];
+  document.getElementById('pay-name-wrap').style.display = sel.value==='__other__'?'':'none';
+  if (opt?.dataset?.rent && sel.value!=='__other__') document.getElementById('pay-amt').value=opt.dataset.rent;
+  else if (sel.value==='__other__') document.getElementById('pay-amt').value='';
+}
+async function submitAddPayment(propId) {
+  const btn=document.getElementById('ap-btn');
+  const errEl=document.getElementById('m-err');
+  errEl.style.display='none'; btn.disabled=true; btn.textContent='Saving…';
+  const tSel=document.getElementById('pay-t').value;
+  const payload={
+    amount:parseFloat(document.getElementById('pay-amt').value),
+    date_received:dv('pay-date'),
+    reference:document.getElementById('pay-ref').value.trim(),
+    notes:document.getElementById('pay-notes').value.trim(),
+  };
+  if (tSel && tSel!=='__other__') payload.tenant_id=tSel;
+  else payload.tenant_name=document.getElementById('pay-name')?.value?.trim()||'Unknown';
+  try {
+    await API.post(`/properties/${propId}/payments`, payload);
+    closeModal(); toast('Payment recorded','success'); render();
+  } catch(e) { errEl.textContent=e.message; errEl.style.display=''; btn.disabled=false; btn.textContent='Record payment'; }
+}
+function confirmDeletePayment(id) {
+  openModal(`
+    <div class="modal">
+      <div class="modal-header"><span class="modal-title">Delete payment</span><button class="modal-close" onclick="closeModal()">&#x2715;</button></div>
+      <div class="modal-body"><p>Permanently delete this payment record?</p></div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-danger" onclick="doDeletePayment('${id}')">Delete</button>
+      </div>
+    </div>
+  `);
+}
+async function doDeletePayment(id) {
+  try { await API.del(`/payments/${id}`); closeModal(); toast('Payment removed','info'); render(); }
+  catch(e) { toast(e.message,'error'); }
+}
+
+// ============================================================
+// MODALS — CSV IMPORT
+// ============================================================
+function showImportCSVModal(propId) {
+  openModal(`
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <span class="modal-title">Import bank statement</span>
+        <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      </div>
+      <div class="modal-body">
+        <div class="upload-zone" id="csv-zone" onclick="document.getElementById('csv-file').click()">
+          <input type="file" id="csv-file" accept=".csv" onchange="handleCSV(event,'${propId}')">
+          <div class="upload-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+          <div class="upload-title">Drop your CSV here or click to browse</div>
+          <div class="upload-hint">Accepts standard bank statement CSV exports</div>
+        </div>
+        <div id="csv-result" style="display:none;margin-top:16px"></div>
+        <div class="divider"></div>
+        <p style="font-size:12.5px;color:var(--text-muted)">
+          <strong style="color:var(--text-secondary)">Expected columns</strong><br>
+          Your CSV should include: <code>date, amount, reference</code> and optionally <code>unit</code> or <code>name</code>.
+          Column names are case-insensitive.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Close</button>
+      </div>
+    </div>
+  `);
+  const zone=document.getElementById('csv-zone');
+  zone.addEventListener('dragover', e=>{ e.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', ()=>zone.classList.remove('drag-over'));
+  zone.addEventListener('drop', e=>{ e.preventDefault(); zone.classList.remove('drag-over'); const f=e.dataTransfer.files[0]; if(f) processCSV(f,propId); });
+}
+function handleCSV(e,propId) { const f=e.target.files[0]; if(f) processCSV(f,propId); }
+async function processCSV(file, propId) {
+  const r=document.getElementById('csv-result');
+  r.style.display='';
+  r.innerHTML=`<div class="loading-screen" style="min-height:60px"><div class="spinner"></div> Processing…</div>`;
+  try {
+    const fd=new FormData(); fd.append('file',file);
+    const res=await API.upload(`/properties/${propId}/payments/import-csv`,fd);
+    r.innerHTML=`
+      <div class="card"><div class="card-body">
+        <div style="font-size:15px;font-weight:700;margin-bottom:14px;color:var(--success)">Import complete</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:0">
+          <div class="stat-card" style="padding:14px"><div class="stat-card-label">Imported</div><div class="stat-card-value green" style="font-size:26px">${res.processed}</div></div>
+          <div class="stat-card" style="padding:14px"><div class="stat-card-label">Skipped</div><div class="stat-card-value" style="font-size:26px">${res.skipped}</div></div>
+        </div>
+        ${res.errors?.length ? `<div class="error-box" style="margin-top:12px">${res.errors.join('<br>')}</div>` : ''}
+        <button class="btn btn-primary btn-full" style="margin-top:16px" onclick="closeModal();render()">View payments</button>
+      </div></div>
+    `;
+    await loadProperties();
+  } catch(e) { r.innerHTML=`<div class="error-box">${e.message}</div>`; }
+}
+
+function showImportTenantsCSVModal(propId) {
+  openModal(`
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <span class="modal-title">Import tenants CSV</span>
+        <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      </div>
+      <div class="modal-body">
+        <div class="upload-zone" id="t-csv-zone" onclick="document.getElementById('t-csv-file').click()">
+          <input type="file" id="t-csv-file" accept=".csv" onchange="handleTenantsCSV(event,'${propId}')" style="display:none">
+          <div class="upload-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+          <div class="upload-title">Drop your CSV here or click to browse</div>
+          <div class="upload-hint">Upload a CSV file containing tenant data</div>
+        </div>
+        <div id="t-csv-result" style="display:none;margin-top:16px"></div>
+        <div class="divider"></div>
+        <p style="font-size:12.5px;color:var(--text-muted)">
+          <strong style="color:var(--text-secondary);display:block;margin-bottom:6px">Required columns for import:</strong>
+          <span style="display:inline-block;padding:2px 6px;background:rgba(220,38,38,0.1);color:var(--danger);border-radius:4px;font-size:11.5px;font-weight:600;margin-right:4px">name</span>
+          <span style="display:inline-block;padding:2px 6px;background:rgba(220,38,38,0.1);color:var(--danger);border-radius:4px;font-size:11.5px;font-weight:600;margin-right:4px">unit</span>
+          <span style="display:inline-block;padding:2px 6px;background:rgba(220,38,38,0.1);color:var(--danger);border-radius:4px;font-size:11.5px;font-weight:600">monthly_rent</span>
+          <br><br>
+          <strong style="color:var(--text-secondary);display:block;margin-bottom:6px">Optional columns:</strong>
+          <span style="display:inline-block;padding:2px 6px;background:var(--blue-dim);color:var(--blue);border-radius:4px;font-size:11.5px;margin-right:4px">email</span>
+          <span style="display:inline-block;padding:2px 6px;background:var(--blue-dim);color:var(--blue);border-radius:4px;font-size:11.5px;margin-right:4px">phone</span>
+          <span style="display:inline-block;padding:2px 6px;background:var(--blue-dim);color:var(--blue);border-radius:4px;font-size:11.5px;margin-right:4px">lease_start</span>
+          <span style="display:inline-block;padding:2px 6px;background:var(--blue-dim);color:var(--blue);border-radius:4px;font-size:11.5px">lease_end</span>
+          <br><br>
+          <span style="font-size:11.5px;color:var(--text-secondary)">* Column names are case-insensitive and match common aliases (e.g. 'rent', 'full name', 'unit number').</span>
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Close</button>
+      </div>
+    </div>
+  `);
+  const zone=document.getElementById('t-csv-zone');
+  zone.addEventListener('dragover', e=>{ e.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', ()=>zone.classList.remove('drag-over'));
+  zone.addEventListener('drop', e=>{ e.preventDefault(); zone.classList.remove('drag-over'); const f=e.dataTransfer.files[0]; if(f) processTenantsCSV(f,propId); });
+}
+
+function handleTenantsCSV(e,propId) { const f=e.target.files[0]; if(f) processTenantsCSV(f,propId); }
+
+async function processTenantsCSV(file, propId) {
+  const r=document.getElementById('t-csv-result');
+  r.style.display='';
+  r.innerHTML=`<div class="loading-screen" style="min-height:60px"><div class="spinner"></div> Processing…</div>`;
+  try {
+    const fd=new FormData(); fd.append('file',file);
+    const res=await API.upload(`/properties/${propId}/tenants/import-csv`,fd);
+    
+    let errorBoxHtml = '';
+    if(res.errors && res.errors.length > 0) {
+      errorBoxHtml = `
+        <div style="margin-top:12px">
+          <div style="font-size:12px;font-weight:600;color:var(--danger);margin-bottom:6px">Validation details:</div>
+          <div class="error-box" style="max-height:150px;overflow-y:auto;font-size:11.5px;text-align:left;line-height:1.4">
+            ${res.errors.join('<br>')}
+          </div>
+        </div>
+      `;
+    }
+
+    r.innerHTML=`
+      <div class="card"><div class="card-body">
+        <div style="font-size:15px;font-weight:700;margin-bottom:14px;color:var(--success)">Import complete</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:0">
+          <div class="stat-card" style="padding:14px"><div class="stat-card-label">Imported</div><div class="stat-card-value green" style="font-size:26px">${res.processed}</div></div>
+          <div class="stat-card" style="padding:14px"><div class="stat-card-label">Skipped</div><div class="stat-card-value" style="font-size:26px;color:${res.skipped > 0 ? 'var(--danger)' : 'var(--text-muted)'}">${res.skipped}</div></div>
+        </div>
+        ${errorBoxHtml}
+        <button class="btn btn-primary btn-full" style="margin-top:16px" onclick="closeModal();render()">View tenants</button>
+      </div></div>
+    `;
+    await loadProperties();
+  } catch(e) { r.innerHTML=`<div class="error-box">${e.message}</div>`; }
+}
+
+async function showSettingsModal() {
+  openModal(`
+    <div class="modal modal-lg" style="max-width:850px">
+      <div class="modal-header">
+        <span class="modal-title">Settings & Invoice Branding</span>
+        <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      </div>
+      <div class="modal-body" style="max-height: calc(90vh - 120px); overflow-y: auto;">
+        <div id="settings-loading" class="loading-screen" style="min-height:200px">
+          <div class="spinner"></div> Loading settings…
+        </div>
+        <div id="settings-content" style="display:none">
+          <!-- Dynamically populated -->
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Close</button>
+      </div>
+    </div>
+  `);
+
+  try {
+    const profile = await API.get('/auth/profile');
+    state.user = profile;
+    renderSettingsContent(profile);
+  } catch(e) {
+    const bodyEl = document.querySelector('.modal-body');
+    if (bodyEl) bodyEl.innerHTML = `<div class="error-box">Failed to load settings: ${e.message}</div>`;
+  }
+}
+
+function renderSettingsContent(profile) {
+  const loading = document.getElementById('settings-loading');
+  const content = document.getElementById('settings-content');
+  if(!loading || !content) return;
+  
+  loading.style.display = 'none';
+  content.style.display = 'block';
+
+  const logo = profile.invoice_template_logo || '';
+
+  content.innerHTML = `
+    <div style="font-weight:700;font-size:15px;margin-bottom:12px">Landlord Details</div>
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-body" style="padding:16px">
+        <div id="ld-err" class="error-box" style="display:none;margin-bottom:12px"></div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Full name / Company name</label>
+            <input class="form-input" id="ld-name" value="${(profile.full_name||'').replace(/"/g,'&quot;')}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Phone number</label>
+            <input class="form-input" id="ld-phone" value="${(profile.phone||'').replace(/"/g,'&quot;')}">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Business address</label>
+          <textarea class="form-input" id="ld-address" style="height:56px;resize:vertical" placeholder="Shown on invoices as your own address">${profile.address||''}</textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Banking details</label>
+          <textarea class="form-input" id="ld-banking" style="height:96px;resize:vertical" placeholder="Bank: First National Bank&#10;Account Type: Current Account&#10;Bank Code: 254405&#10;Account Number: 62696605032">${profile.banking_details||''}</textarea>
+          <div style="font-size:11.5px;color:var(--text-muted);margin-top:6px">Shown in the Payment Details section of every invoice. One line per detail.</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Default invoice notes</label>
+          <textarea class="form-input" id="ld-notes" style="height:64px;resize:vertical" placeholder="Payment is due by the specified date. Thank you for your prompt payment.">${profile.invoice_template_footer||''}</textarea>
+          <div style="font-size:11.5px;color:var(--text-muted);margin-top:6px">Appears in the Notes section of invoices. You can still override this per invoice when generating.</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Brevo API key (for emailing invoices)</label>
+          <input class="form-input" id="ld-brevo-key" type="password" placeholder="xkeysib-…" value="${(profile.brevo_api_key||'').replace(/"/g,'&quot;')}">
+          <div style="font-size:11.5px;color:var(--text-muted);margin-top:6px">
+            Free at <a href="https://app.brevo.com/settings/keys/api" target="_blank" rel="noopener">brevo.com</a> — create an account, then Settings &rarr; SMTP &amp; API &rarr; API Keys &rarr; Generate a new API key. Paste it here; invoices send from your own Brevo account, not a shared one.
+          </div>
+        </div>
+        <button class="btn btn-primary btn-sm" id="ld-save-btn" onclick="saveLandlordDetails()">Save details</button>
+      </div>
+    </div>
+    <div style="font-weight:700;font-size:15px;margin-bottom:12px">Preferences</div>
+    <div class="card" style="margin-bottom:12px">
+      <div class="card-body" style="padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+        <div>
+          <div style="font-weight:600;font-size:13.5px">Display currency</div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px">Changes the currency symbol shown across the app. Amounts are not converted.</div>
+        </div>
+        <select class="form-select" style="max-width:190px" onchange="setCurrency(this.value)">
+          ${Object.keys(CURRENCIES).map(code=>`<option value="${code}" ${state.currency===code?'selected':''}>${CURRENCIES[code].label}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <div style="font-weight:700;font-size:15px;margin-bottom:12px">Invoice Branding</div>
+    <div style="display:flex;flex-direction:column;gap:16px;margin-bottom:20px">
+      <!-- Logo Upload -->
+      <div class="card">
+        <div class="card-body" style="padding:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-muted)">Company Logo</div>
+            <div style="display:flex;gap:6px">
+              <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px" onclick="document.getElementById('logo-file').click()">Upload</button>
+              ${logo ? `<button class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px;color:var(--danger)" onclick="removeLogo()">Remove</button>` : ''}
+              <input type="file" id="logo-file" accept="image/*" style="display:none" onchange="handleLogoUpload(this)">
+            </div>
+          </div>
+          <div id="logo-preview-box" style="min-height:70px;background:var(--bg);border-radius:6px;display:flex;align-items:center;justify-content:center;padding:8px">
+            ${logo ? `<img src="${logo}" style="max-width:100%;max-height:60px;object-fit:contain" alt="Logo preview">` : '<span style="font-size:12px;color:var(--text-muted)">No logo uploaded</span>'}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="font-weight:700;font-size:15px;margin:24px 0 4px">Per-Property Invoice Branding</div>
+    <div style="font-size:12px;color:var(--text-muted);margin-bottom:12px">Each property can use its own logo instead of the default above — useful when different buildings send invoices under different branding.</div>
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-body" style="padding:16px">
+        <div class="form-group" style="max-width:320px">
+          <label class="form-label">Property</label>
+          <select class="form-select" id="prop-tpl-select" onchange="loadPropertyTemplate(this.value)">
+            <option value="">Select a property…</option>
+            ${(state.properties||[]).map(p => `<option value="${p.id}">${p.name}</option>`).join('')}
+          </select>
+        </div>
+        <div id="prop-tpl-panel"></div>
+      </div>
+    </div>
+  `;
+}
+
+async function saveLandlordDetails() {
+  const btn = document.getElementById('ld-save-btn');
+  const errEl = document.getElementById('ld-err');
+  errEl.style.display = 'none';
+  const full_name = document.getElementById('ld-name').value.trim();
+  const phone = document.getElementById('ld-phone').value.trim();
+  const address = document.getElementById('ld-address').value.trim();
+  const banking_details = document.getElementById('ld-banking').value.trim();
+  const invoice_notes = document.getElementById('ld-notes').value.trim();
+  const brevo_api_key = document.getElementById('ld-brevo-key').value.trim();
+  btn.disabled = true;
+  btn.textContent = 'Saving…';
+  try {
+    await API.put('/auth/profile', { full_name, phone, address, banking_details, invoice_notes, brevo_api_key });
+    state.user = { ...state.user, full_name, phone, address, banking_details, invoice_notes, brevo_api_key };
+    toast('Landlord details saved', 'success');
+    document.querySelectorAll('.user-name').forEach(el => { el.textContent = full_name; });
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.style.display = '';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Save details';
+  }
+}
+
+// ============================================================
+// PER-PROPERTY INVOICE TEMPLATES
+// ============================================================
+async function loadPropertyTemplate(propertyId) {
+  const panel = document.getElementById('prop-tpl-panel');
+  if (!panel) return;
+  if (!propertyId) { panel.innerHTML = ''; return; }
+  panel.innerHTML = `<div class="loading-screen" style="min-height:80px"><div class="spinner"></div></div>`;
+  try {
+    const tpl = await API.get(`/properties/${propertyId}/invoice-template`);
+    renderPropertyTemplatePanel(propertyId, tpl);
+  } catch (e) {
+    panel.innerHTML = `<div class="error-box">${e.message}</div>`;
+  }
+}
+
+function renderPropertyTemplatePanel(propertyId, tpl) {
+  const panel = document.getElementById('prop-tpl-panel');
+  if (!panel) return;
+  const logo = tpl.invoice_template_logo || '';
+  const footer = tpl.invoice_template_footer || '';
+  const banking = tpl.banking_details || '';
+
+  panel.innerHTML = `
+    <div style="margin-top:16px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+        ${tpl.is_customized
+          ? '<span class="badge badge-success">Customized for this property</span>'
+          : '<span class="badge badge-muted">Using account default</span>'}
+        ${tpl.is_customized ? `<button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="revertPropertyTemplate('${propertyId}')">Revert to default</button>` : ''}
+      </div>
+
+      <div class="form-group">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+          <label class="form-label" style="margin-bottom:0">Logo</label>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 6px" onclick="document.getElementById('prop-logo-file').click()">Upload</button>
+            ${logo ? `<button type="button" class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 6px;color:var(--danger)" onclick="removePropertyLogo('${propertyId}')">Remove</button>` : ''}
+            <input type="file" id="prop-logo-file" accept="image/*" style="display:none" onchange="handlePropertyLogoUpload(event, '${propertyId}')">
+          </div>
+        </div>
+        <div style="min-height:50px;background:var(--bg);border-radius:6px;display:flex;align-items:center;justify-content:center;padding:8px">
+          ${logo ? `<img src="${logo}" style="max-width:100%;max-height:44px;object-fit:contain">` : '<span style="font-size:12px;color:var(--text-muted)">Inherits account logo</span>'}
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Default invoice notes</label>
+        <input class="form-input" id="prop-tpl-footer" placeholder="Thank you for your prompt payment" value="${footer}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Banking details</label>
+        <textarea class="form-input" id="prop-tpl-banking" style="height:56px;resize:vertical">${banking}</textarea>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="savePropertyTemplateBranding('${propertyId}')">Save for this property</button>
+    </div>
+  `;
+}
+
+async function savePropertyTemplateBranding(propertyId) {
+  const footer = document.getElementById('prop-tpl-footer').value.trim();
+  const banking = document.getElementById('prop-tpl-banking').value.trim();
+  try {
+    // The branding endpoint replaces logo wholesale, so carry the property's
+    // existing logo through — otherwise saving notes here would silently blank
+    // out a logo uploaded above.
+    const current = await API.get(`/properties/${propertyId}/invoice-template`);
+    await API.post(`/properties/${propertyId}/invoice-template/branding`, {
+      logo: current.invoice_template_logo || null,
+      footer: footer || null, banking_details: banking || null
+    });
+    toast('Property invoice branding saved', 'success');
+    loadPropertyTemplate(propertyId);
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+async function revertPropertyTemplate(propertyId) {
+  if (!confirm('Revert this property to the account default invoice template?')) return;
+  try {
+    await API.del(`/properties/${propertyId}/invoice-template`);
+    toast('Reverted to account default', 'success');
+    loadPropertyTemplate(propertyId);
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+async function handlePropertyLogoUpload(e, propertyId) {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const fd = new FormData(); fd.append('file', file);
+    await API.upload(`/properties/${propertyId}/invoice-template/upload-logo`, fd);
+    toast('Property logo updated', 'success');
+    loadPropertyTemplate(propertyId);
+  } catch (err) {
+    toast(err.message || 'Failed to upload logo', 'error');
+  } finally {
+    e.target.value = '';
+  }
+}
+
+async function removePropertyLogo(propertyId) {
+  try {
+    await API.del(`/properties/${propertyId}/invoice-template/upload-logo`);
+    toast('Property logo removed', 'info');
+    loadPropertyTemplate(propertyId);
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+async function handleLogoUpload(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  try {
+    const fd = new FormData(); fd.append('file', file);
+    await API.upload('/invoices/upload-logo', fd);
+    toast('Logo updated', 'success');
+    const profile = await API.get('/auth/profile');
+    state.user = profile;
+    renderSettingsContent(profile);
+  } catch (e) {
+    toast(e.message || 'Failed to upload logo', 'error');
+  } finally {
+    input.value = '';
+  }
+}
+
+async function removeLogo() {
+  try {
+    await API.del('/invoices/upload-logo');
+    toast('Logo removed', 'info');
+    const profile = await API.get('/auth/profile');
+    state.user = profile;
+    renderSettingsContent(profile);
+  } catch (e) {
+    toast(e.message || 'Failed to remove logo', 'error');
+  }
+}
+
+// ============================================================
+// SVG ICONS
+// ============================================================
+function iconGrid()     { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>`; }
+function iconBuilding() { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16"><rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 22V12h6v10M9 7h1m4 0h1"/></svg>`; }
+function iconUsers()    { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>`; }
+function iconCard()     { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>`; }
+function iconLogout()   { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="15" height="15"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>`; }
+function iconMoon()     { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="15" height="15"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`; }
+function iconSun()      { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="15" height="15"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`; }
+function iconMenu()     { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>`; }
+function iconKey()      { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="14" height="14"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>`; }
+
+// ============================================================
+// MODALS — INVOICES (SINGLE & BATCH)
+// ============================================================
+
+function addInvoiceServiceRow(desc = '', amount = '') {
+  const container = document.getElementById('invoice-services-list');
+  const div = document.createElement('div');
+  div.className = 'form-row invoice-service-row';
+  div.style.marginBottom = '8px';
+  div.style.gap = '8px';
+  div.style.alignItems = 'center';
+  div.style.display = 'flex';
+  div.innerHTML = `
+    <div class="form-group" style="flex:2; margin-bottom:0;">
+      <input class="form-input service-desc" placeholder="e.g. Water & Sanitation" value="${desc}">
+    </div>
+    <div class="form-group" style="flex:1; margin-bottom:0;">
+      <input class="form-input service-amount" type="number" step="0.01" min="0" placeholder="0.00" value="${amount}">
+    </div>
+    <button class="btn btn-danger btn-sm btn-icon" onclick="this.parentElement.remove()" style="flex-shrink:0; margin-top:0;" title="Remove">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  `;
+  container.appendChild(div);
+}
+
+const INVOICE_CHARGE_PRESETS = ['Maintenance', 'Electricity', 'Water'];
+
+function renderChargesQuestion(scope) {
+  return `
+    <div class="form-group" style="margin-top:20px;">
+      <label class="form-label">Additional charges on top of rent?</label>
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <button type="button" class="btn btn-ghost btn-sm charge-toggle-btn active" id="charges-no-${scope}" onclick="setChargesMode('${scope}', false)">No, just rent</button>
+        <button type="button" class="btn btn-ghost btn-sm charge-toggle-btn" id="charges-yes-${scope}" onclick="setChargesMode('${scope}', true)">Yes, add charges</button>
+      </div>
+      <div id="charges-panel-${scope}" style="display:none">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+          ${INVOICE_CHARGE_PRESETS.map(p => `<button type="button" class="btn btn-ghost btn-sm" style="font-size:11.5px;padding:2px 8px" onclick="addInvoiceServiceRow('${p}')">+ ${p}</button>`).join('')}
+          <button type="button" class="btn btn-ghost btn-sm" style="font-size:11.5px;padding:2px 8px" onclick="addInvoiceServiceRow()">+ Custom</button>
+        </div>
+        <div id="invoice-services-list" style="display:flex; flex-direction:column; gap:8px;">
+          <!-- Service rows added dynamically here -->
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function setChargesMode(scope, showCharges) {
+  const panel = document.getElementById(`charges-panel-${scope}`);
+  if (panel) panel.style.display = showCharges ? 'block' : 'none';
+  const noBtn = document.getElementById(`charges-no-${scope}`);
+  const yesBtn = document.getElementById(`charges-yes-${scope}`);
+  if (noBtn) noBtn.classList.toggle('active', !showCharges);
+  if (yesBtn) yesBtn.classList.toggle('active', showCharges);
+  if (!showCharges && panel) {
+    panel.querySelectorAll('.invoice-service-row, .tcharge-row').forEach(row => row.remove());
+  }
+}
+
+function getInvoiceFormData() {
+  const invoice_number = document.getElementById('inv-number') ? document.getElementById('inv-number').value.trim() : '';
+  const invoice_date = dv('inv-date');
+  const period = document.getElementById('inv-period').value.trim();
+  const due_date = dv('inv-due');
+  const notes = document.getElementById('inv-notes').value.trim();
+
+  const services = [];
+  document.querySelectorAll('.invoice-service-row').forEach(row => {
+    const desc = row.querySelector('.service-desc').value.trim();
+    const amountVal = parseFloat(row.querySelector('.service-amount').value);
+    if (desc && !isNaN(amountVal)) {
+      services.push({ description: desc, amount: amountVal });
+    }
+  });
+
+  const tenant_charges = {};
+  document.querySelectorAll('[id^="tcharges-"]').forEach(container => {
+    const tenantId = container.id.replace('tcharges-', '');
+    const rows = [];
+    container.querySelectorAll('.tcharge-row').forEach(row => {
+      const desc = row.querySelector('.tcharge-desc').value.trim();
+      const amountVal = parseFloat(row.querySelector('.tcharge-amount').value);
+      if (desc && !isNaN(amountVal)) rows.push({ description: desc, amount: amountVal });
+    });
+    if (rows.length) tenant_charges[tenantId] = rows;
+  });
+
+  return { invoice_number, invoice_date, period, due_date, notes, services, tenant_charges };
+}
+
+// ============================================================
+// PER-TENANT INVOICE CHARGES (batch modal — long table)
+// ============================================================
+function renderTenantChargeRows(propertyId) {
+  const tenants = (window._tenants || []).filter(t => t.status === 'active' && t.property_id === propertyId);
+  if (!tenants.length) return `<tr><td colspan="4"><div class="empty-state"><div class="empty-title">No active tenants</div></div></td></tr>`;
+  return tenants.map(t => `
+    <tr>
+      <td><div class="tenant-cell"><div class="tenant-avatar">${initials(t.name)}</div><strong>${t.name}</strong></div></td>
+      <td><span class="badge badge-blue">${t.unit}</span></td>
+      <td class="td-muted">${fmt(t.monthly_rent)}</td>
+      <td>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+          ${INVOICE_CHARGE_PRESETS.map(p => `<button type="button" class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px" onclick="addTenantChargeRow('${t.id}','${p}')">+ ${p}</button>`).join('')}
+          <button type="button" class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px" onclick="addTenantChargeRow('${t.id}','')">+ Custom</button>
+        </div>
+        <div id="tcharges-${t.id}" style="display:flex;flex-direction:column;gap:6px"></div>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function addTenantChargeRow(tenantId, desc = '', amount = '') {
+  const container = document.getElementById(`tcharges-${tenantId}`);
+  if (!container) return;
+  const div = document.createElement('div');
+  div.className = 'tcharge-row';
+  div.style.cssText = 'display:flex;gap:6px;align-items:center';
+  div.innerHTML = `
+    <input class="form-input tcharge-desc" style="padding:6px 8px;font-size:12.5px" placeholder="Description" value="${desc}">
+    <input class="form-input tcharge-amount" type="number" step="0.01" min="0" style="padding:6px 8px;font-size:12.5px;max-width:100px" placeholder="0.00" value="${amount}">
+    <button type="button" class="btn btn-danger btn-sm btn-icon" onclick="this.parentElement.remove()" title="Remove">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="11" height="11"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  `;
+  container.appendChild(div);
+}
+
+function openInvoiceModal(tenantId, action) {
+  const tenants = window._tenants || [];
+  const tenant = tenants.find(t => t.id === tenantId);
+  if (!tenant) {
+    toast('Tenant not found', 'error');
+    return;
+  }
+  
+  const today = new Date().toISOString().split('T')[0];
+  const nextWeek = new Date();
+  nextWeek.setDate(nextWeek.getDate() + 7);
+  const dueDateStr = nextWeek.toISOString().split('T')[0];
+  
+  const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const currentMonthStr = `${monthNames[new Date().getMonth()]} ${new Date().getFullYear()}`;
+  
+  const randNum = Math.floor(1000 + Math.random() * 9000);
+  const autoInvoiceNum = `INV-${tenant.unit || '0'}-${new Date().getFullYear()}${(new Date().getMonth()+1).toString().padStart(2,'0')}${new Date().getDate().toString().padStart(2,'0')}-${randNum}`;
+
+  const title = action === 'download' ? 'Generate PDF Invoice' : 'Email Invoice via Brevo';
+  const ctaLabel = action === 'download' ? 'Generate & Download PDF' : 'Send Invoice Email';
+
+  openModal(`
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <span class="modal-title">${title} — ${tenant.name} (Unit ${tenant.unit})</span>
+        <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      </div>
+      <div class="modal-body">
+        <div id="m-err" class="error-box" style="display:none"></div>
+        
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Invoice Number</label>
+            <input class="form-input" id="inv-number" placeholder="Auto-generated" value="${autoInvoiceNum}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Billing Period</label>
+            <input class="form-input" id="inv-period" placeholder="e.g. June 2026" value="${currentMonthStr}">
+          </div>
+        </div>
+        
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Invoice Date</label>
+            <input class="form-input date-input" id="inv-date" type="text" value="${today}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Due Date</label>
+            <input class="form-input date-input" id="inv-due" type="text" value="${dueDateStr}">
+          </div>
+        </div>
+        
+        <div class="form-group">
+          <label class="form-label">Notes & Payment Terms</label>
+          <textarea class="form-input" id="inv-notes" style="height:64px; resize:vertical;" placeholder="e.g. Please pay to FNB Account 123456789">Rent is due by the specified date. Thank you for your prompt payment.</textarea>
+        </div>
+
+        ${renderChargesQuestion('single')}
+
+        ${action === 'email' && !tenant.email ? `
+          <div class="error-box" style="margin-top:16px;">
+            <strong>Warning:</strong> This tenant does not have an email address configured. You cannot send an email until you add one in "Edit Tenant".
+          </div>
+        ` : ''}
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" id="inv-btn" ${action === 'email' && !tenant.email ? 'disabled' : ''} onclick="submitInvoiceAction('${tenant.id}', '${action}')">${ctaLabel}</button>
+      </div>
+    </div>
+  `);
+  initDatePickers();
+}
+
+async function submitInvoiceAction(tenantId, action) {
+  const btn = document.getElementById('inv-btn');
+  const errEl = document.getElementById('m-err');
+  errEl.style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = action === 'download' ? 'Generating PDF...' : 'Sending Email...';
+  
+  try {
+    const formData = getInvoiceFormData();
+    
+    if (action === 'download') {
+      const headers = {};
+      if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+      headers['Content-Type'] = 'application/json';
+      
+      const response = await fetch(`/api/invoices/generate/${tenantId}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(formData)
+      });
+      
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || `Failed to generate PDF (HTTP ${response.status})`);
+      }
+      
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.style.display = 'none';
+      a.href = url;
+      
+      const disposition = response.headers.get('content-disposition');
+      let filename = `invoice-${tenantId}.pdf`;
+      if (disposition && disposition.indexOf('attachment') !== -1) {
+        const filenameRegex = /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/;
+        const matches = filenameRegex.exec(disposition);
+        if (matches != null && matches[1]) { 
+          filename = matches[1].replace(/['"]/g, '');
+        }
+      }
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      a.remove();
+      
+      closeModal();
+      toast('Invoice PDF downloaded successfully', 'success');
+    } else {
+      const headers = {};
+      if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+      headers['Content-Type'] = 'application/json';
+      
+      const response = await fetch(`/api/invoices/email/${tenantId}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(formData)
+      });
+      
+      const resData = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(resData.error || `Failed to send email (HTTP ${response.status})`);
+      }
+      
+      closeModal();
+      toast(resData.message || 'Invoice successfully sent to tenant email', 'success');
+    }
+  } catch(e) {
+    errEl.textContent = e.message;
+    errEl.style.display = '';
+    btn.disabled = false;
+    btn.textContent = action === 'download' ? 'Generate & Download PDF' : 'Send Invoice Email';
+  }
+}
+
+function openPropertyInvoiceModal(propertyId, action) {
+  const prop = getProp();
+  if (!prop) {
+    toast('Property not selected', 'error');
+    return;
+  }
+  
+  const today = new Date().toISOString().split('T')[0];
+  const nextWeek = new Date();
+  nextWeek.setDate(nextWeek.getDate() + 7);
+  const dueDateStr = nextWeek.toISOString().split('T')[0];
+  
+  const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const currentMonthStr = `${monthNames[new Date().getMonth()]} ${new Date().getFullYear()}`;
+
+  const title = action === 'download' ? 'Batch PDF Invoice Generation' : 'Email Batch Invoices via Brevo';
+  const ctaLabel = action === 'download' ? 'Generate & Download ZIP' : 'Email All Tenants';
+
+  openModal(`
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <span class="modal-title">${title} — ${prop.name}</span>
+        <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      </div>
+      <div class="modal-body">
+        <div id="m-err" class="error-box" style="display:none"></div>
+        
+        ${action === 'email' ? `
+          <div style="background:var(--warn-dim); color:var(--warn); border:1px solid var(--warn); padding:12px; border-radius:var(--radius); margin-bottom:20px; font-size:13.5px;">
+            <strong>Important Notice:</strong> You are about to generate and send invoices to **all active tenants** in this property. They will be sent directly via your Brevo account.
+          </div>
+        ` : `
+          <div style="background:var(--blue-dim); color:var(--blue); border:1px solid var(--blue); padding:12px; border-radius:var(--radius); margin-bottom:20px; font-size:13.5px;">
+            This will generate individual PDF invoices for all active tenants in this property and bundle them into a single downloadable **.zip** file.
+          </div>
+        `}
+        
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Billing Period</label>
+            <input class="form-input" id="inv-period" placeholder="e.g. June 2026" value="${currentMonthStr}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Invoice Date</label>
+            <input class="form-input date-input" id="inv-date" type="text" value="${today}">
+          </div>
+        </div>
+        
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Due Date</label>
+            <input class="form-input date-input" id="inv-due" type="text" value="${dueDateStr}">
+          </div>
+        </div>
+        
+        <div class="form-group">
+          <label class="form-label">Notes & Payment Terms (Applies to all)</label>
+          <textarea class="form-input" id="inv-notes" style="height:64px; resize:vertical;" placeholder="e.g. Please pay to FNB Account 123456789">Rent is due by the specified date. Thank you for your prompt payment.</textarea>
+        </div>
+
+        <div class="form-group" style="margin-top:20px;">
+          <label class="form-label">Additional charges on top of rent?</label>
+          <div style="display:flex;gap:8px;margin-bottom:12px">
+            <button type="button" class="btn btn-ghost btn-sm charge-toggle-btn active" id="charges-no-batch" onclick="setChargesMode('batch', false)">No, just rent</button>
+            <button type="button" class="btn btn-ghost btn-sm charge-toggle-btn" id="charges-yes-batch" onclick="setChargesMode('batch', true)">Yes, add charges</button>
+          </div>
+          <div id="charges-panel-batch" style="display:none">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <label class="form-label" style="margin-bottom:0;">Applies to every tenant in this batch</label>
+              <button class="btn btn-ghost btn-sm" onclick="addInvoiceServiceRow()" style="font-size:11.5px; padding:2px 8px;">+ Add Charge</button>
+            </div>
+            <div id="invoice-services-list" style="display:flex; flex-direction:column; gap:8px; margin-bottom:16px">
+              <!-- Service rows added dynamically here -->
+            </div>
+            <label class="form-label">Per-tenant charges (e.g. only Unit 2B owes for water)</label>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Tenant</th><th>Unit</th><th>Rent</th><th>Charges</th></tr></thead>
+                <tbody>${renderTenantChargeRows(propertyId)}</tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" id="inv-btn" onclick="submitPropertyInvoiceAction('${propertyId}', '${action}')">${ctaLabel}</button>
+      </div>
+    </div>
+  `);
+  initDatePickers();
+}
+
+async function submitPropertyInvoiceAction(propertyId, action) {
+  const btn = document.getElementById('inv-btn');
+  const errEl = document.getElementById('m-err');
+  errEl.style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = action === 'download' ? 'Generating ZIP...' : 'Processing Emails...';
+  
+  try {
+    const formData = getInvoiceFormData();
+    
+    if (action === 'download') {
+      const headers = {};
+      if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+      headers['Content-Type'] = 'application/json';
+      
+      const response = await fetch(`/api/invoices/property/${propertyId}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(formData)
+      });
+      
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || `Failed to generate ZIP (HTTP ${response.status})`);
+      }
+      
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.style.display = 'none';
+      a.href = url;
+      
+      const disposition = response.headers.get('content-disposition');
+      let filename = `invoices-${propertyId}.zip`;
+      if (disposition && disposition.indexOf('attachment') !== -1) {
+        const filenameRegex = /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/;
+        const matches = filenameRegex.exec(disposition);
+        if (matches != null && matches[1]) { 
+          filename = matches[1].replace(/['"]/g, '');
+        }
+      }
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      a.remove();
+      
+      closeModal();
+      toast('ZIP folder downloaded successfully', 'success');
+    } else {
+      const headers = {};
+      if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+      headers['Content-Type'] = 'application/json';
+      
+      const response = await fetch(`/api/invoices/property/${propertyId}/email`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(formData)
+      });
+      
+      const resData = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(resData.error || `Failed to send batch emails (HTTP ${response.status})`);
+      }
+      
+      closeModal();
+      toast(resData.message || 'Batch email sending completed.', resData.failed_count > 0 ? 'warn' : 'success');
+      showEmailBatchResultModal(resData);
+    }
+  } catch(e) {
+    errEl.textContent = e.message;
+    errEl.style.display = '';
+    btn.disabled = false;
+    btn.textContent = action === 'download' ? 'Generate & Download ZIP' : 'Email All Tenants';
+  }
+}
+
+// ============================================================
+// MODAL — EMAIL BATCH RESULT
+// ============================================================
+function showEmailBatchResultModal(resData) {
+  const sent = resData.sent || [];
+  const failures = resData.failures || [];
+  const total = sent.length + failures.length;
+
+  const failureRows = failures.map(f => `
+    <tr>
+      <td><div class="tenant-cell"><div class="tenant-avatar">${initials(f.name||'?')}</div><strong>${f.name||'—'}</strong></div></td>
+      <td><span class="badge badge-blue">${f.unit||'—'}</span></td>
+      <td class="td-muted">${f.email || '<em>none</em>'}</td>
+      <td><span class="badge badge-danger">Flagged</span></td>
+      <td class="td-muted">${f.error||'Send failed'}</td>
+    </tr>
+  `).join('');
+
+  const sentRows = sent.map(s => `
+    <tr>
+      <td><div class="tenant-cell"><div class="tenant-avatar">${initials(s.name||'?')}</div><strong>${s.name||'—'}</strong></div></td>
+      <td><span class="badge badge-blue">${s.unit||'—'}</span></td>
+      <td class="td-muted">${s.email||'—'}</td>
+      <td><span class="badge badge-success">Sent</span></td>
+      <td class="td-muted">—</td>
+    </tr>
+  `).join('');
+
+  openModal(`
+    <div class="modal modal-lg" style="max-width:780px">
+      <div class="modal-header">
+        <span class="modal-title">Email Summary</span>
+        <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+          <span class="badge badge-success">${sent.length} of ${total} sent</span>
+          ${failures.length ? `<span class="badge badge-danger">${failures.length} flagged</span>` : ''}
+        </div>
+        ${total === 0 ? `<div class="empty-state"><div class="empty-title">No tenants to email</div></div>` : `
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Tenant</th><th>Unit</th><th>Email</th><th>Status</th><th>Details</th></tr></thead>
+            <tbody>${failureRows}${sentRows}</tbody>
+          </table>
+        </div>`}
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeModal()">Close</button>
+      </div>
+    </div>
+  `);
+}
+
+// ============================================================
+// MODAL — SENT INVOICES / DELIVERY STATUS
+// ============================================================
+async function showInvoiceSendsModal(propertyId) {
+  openModal(`
+    <div class="modal modal-lg" style="max-width:780px">
+      <div class="modal-header">
+        <span class="modal-title">Sent Invoices</span>
+        <button class="modal-close" onclick="closeModal()">&#x2715;</button>
+      </div>
+      <div class="modal-body" id="sends-body">
+        <div class="loading-screen"><div class="spinner"></div></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost btn-sm" id="sends-refresh-btn" onclick="refreshSendsDelivery('${propertyId}')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          Refresh delivery status
+        </button>
+        <button class="btn btn-ghost" onclick="closeModal()">Close</button>
+      </div>
+    </div>
+  `);
+  await loadInvoiceSends(propertyId);
+}
+
+async function loadInvoiceSends(propertyId) {
+  const body = document.getElementById('sends-body');
+  if (!body) return;
+  try {
+    const res = await API.get(`/invoices/sends?property_id=${propertyId}&limit=100`);
+    const sends = res.sends || [];
+    if (!sends.length) {
+      body.innerHTML = `<div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></div><div class="empty-title">No invoices sent yet</div><div class="empty-desc">Emailed invoices for this property will show up here, with delivery status.</div></div>`;
+      return;
+    }
+    body.innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tenant</th><th>Unit</th><th>Invoice #</th><th>Sent</th><th>Send Status</th><th>Delivery</th></tr></thead>
+          <tbody>${sends.map(s=>renderSendRow(s)).join('')}</tbody>
+        </table>
+      </div>
+    `;
+  } catch (e) {
+    body.innerHTML = `<div class="error-box">${e.message}</div>`;
+  }
+}
+
+const DELIVERY_BADGES = {
+  delivered:    ['badge-success', 'Delivered'],
+  opened:       ['badge-success', 'Opened'],
+  uniqueOpened: ['badge-success', 'Opened'],
+  clicks:       ['badge-success', 'Clicked'],
+  sent:         ['badge-blue', 'Sent'],
+  requests:     ['badge-blue', 'Sent'],
+  deferred:     ['badge-warn', 'Deferred'],
+  softBounces:  ['badge-warn', 'Soft bounce'],
+  hardBounces:  ['badge-danger', 'Bounced'],
+  blocked:      ['badge-danger', 'Blocked'],
+  invalid:      ['badge-danger', 'Invalid'],
+  error:        ['badge-danger', 'Error'],
+  spam:         ['badge-danger', 'Marked spam'],
+  complaint:    ['badge-danger', 'Complaint'],
+  unknown:      ['badge-muted', 'Unknown'],
+};
+function deliveryBadge(status) {
+  const [cls, label] = DELIVERY_BADGES[status] || DELIVERY_BADGES.unknown;
+  return `<span class="badge ${cls}">${label}</span>`;
+}
+function renderSendRow(s) {
+  const sendBadge = s.send_status === 'sent'
+    ? '<span class="badge badge-success">Sent</span>'
+    : `<span class="badge badge-danger" title="${(s.error_message||'').replace(/"/g,'&quot;')}">Failed</span>`;
+  const dateOnly = (s.created_at || '').split(' ')[0];
+  return `<tr>
+    <td><div class="tenant-cell"><div class="tenant-avatar">${initials(s.tenant_name||'?')}</div><strong>${s.tenant_name||'—'}</strong></div></td>
+    <td><span class="badge badge-blue">${s.unit||'—'}</span></td>
+    <td class="td-muted" style="font-family:monospace;font-size:12px">${s.invoice_number||'—'}</td>
+    <td class="td-muted">${fmtDate(dateOnly)}</td>
+    <td>${sendBadge}</td>
+    <td>${s.send_status==='sent' ? deliveryBadge(s.delivery_status) : '—'}</td>
+  </tr>`;
+}
+async function refreshSendsDelivery(propertyId) {
+  const btn = document.getElementById('sends-refresh-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+  try {
+    const res = await API.post('/invoices/sends/refresh-delivery');
+    toast(res.message || 'Delivery status refreshed', 'success');
+    await loadInvoiceSends(propertyId);
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Refresh delivery status`; }
+  }
+}
+
+// ============================================================
+// INIT
+// ============================================================
+function renderLicenseScreen(lic) {
+  const root = document.getElementById('root');
+  root.innerHTML = `
+    <div class="auth-wrap">
+      <div class="auth-card">
+        <div class="auth-logo-wrap">
+          <div class="auth-logo-mark"><div class="auth-logo-badge"><span class="logo-dot"></span></div>Rendux</div>
+          <div class="auth-tagline">${lic.needs_activation ? 'Enter your license key to activate Rendux' : 'Your license needs attention'}</div>
+        </div>
+        <div id="lic-err" class="error-box" style="display:${lic.needs_activation ? 'none' : ''}">${lic.needs_activation ? '' : (lic.message || 'License is not active.')}</div>
+        <div class="form-group">
+          <label class="form-label">License Key</label>
+          <input class="form-input" id="lic-key" placeholder="XXXX-XXXX-XXXX-XXXX" style="text-transform:uppercase;letter-spacing:1px" autocomplete="off">
+        </div>
+        <button class="btn btn-primary btn-full" id="lic-btn" onclick="activateLicense()">Activate</button>
+      </div>
+    </div>
+  `;
+  document.getElementById('lic-key')?.addEventListener('keydown', e => { if (e.key === 'Enter') activateLicense(); });
+  document.getElementById('lic-key')?.focus();
+}
+
+async function activateLicense() {
+  const btn = document.getElementById('lic-btn');
+  const errEl = document.getElementById('lic-err');
+  const key = document.getElementById('lic-key').value.trim();
+  if (!key) { errEl.textContent = 'Enter your license key'; errEl.style.display = ''; return; }
+  btn.disabled = true; btn.textContent = 'Activating…';
+  try {
+    const res = await fetch('/api/license/activate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ license_key: key })
+    });
+    const data = await res.json();
+    if (!data.valid) {
+      errEl.textContent = data.message || 'Invalid license key';
+      errEl.style.display = '';
+      btn.disabled = false; btn.textContent = 'Activate';
+      return;
+    }
+    init();
+  } catch (e) {
+    errEl.textContent = 'Could not reach the license server. Check your connection.';
+    errEl.style.display = '';
+    btn.disabled = false; btn.textContent = 'Activate';
+  }
+}
+
+async function init() {
+  try {
+    const lic = await fetch('/api/license/status').then(r => r.json());
+    if (lic.enforced && !lic.valid) {
+      renderLicenseScreen(lic);
+      return;
+    }
+    if (lic.enforced && lic.grace) {
+      setTimeout(() => toast(lic.message || 'Running on a cached license.', 'warn', 6000), 400);
+    }
+  } catch (e) {
+    // License check itself unreachable (not just the upstream server) — don't
+    // brick the app over it; server-side enforcement still applies per-request.
+  }
+  if (state.token) {
+    try { await loadProperties(); }
+    catch(e) { state.token=null; localStorage.removeItem('rendux_token'); }
+  }
+  render();
+}
+init();
+</script>
+</body>
+</html>
